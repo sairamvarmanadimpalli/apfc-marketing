@@ -117,6 +117,8 @@ export default function App() {
   const [recordedMd, setRecordedMd] = useState("");
   const [kwh, setKwh] = useState("");
   const [kvah, setKvah] = useState("");
+  const [prevKwh, setPrevKwh] = useState(""); // meter readings; when both are filled, kWh = (present − previous) × MF
+  const [presKwh, setPresKwh] = useState("");
   const [tariff, setTariff] = useState("8.18");
   const [fetchState, setFetchState] = useState("idle");
   const [fetchMsg, setFetchMsg] = useState("");
@@ -137,6 +139,10 @@ export default function App() {
   const [saveAsk, setSaveAsk] = useState(false); // name + phone popup before Save as PDF
   const [saveMsg, setSaveMsg] = useState("");
   const [savedLead, setSavedLead] = useState(false);
+  useEffect(() => {
+    const prev = parseFloat(prevKwh), pres = parseFloat(presKwh), m = parseFloat(mf) || 1;
+    if (prevKwh !== "" && presKwh !== "" && pres >= prev) setKwh(String(Math.round((pres - prev) * m)));
+  }, [prevKwh, presKwh, mf]);
   useEffect(() => { document.title = `APFC Calculator · ${BRAND.name}`; }, []);
 
   // Re-detect type and utility when SC number changes (if user hasn't manually picked)
@@ -780,15 +786,26 @@ export default function App() {
               <div className="field"><label>Recorded MD (kW or kVA)</label><input value={recordedMd} onChange={(e) => setRecordedMd(e.target.value)} placeholder="36.54" /></div>
             </div>
             <div className="row2">
-              <div className="field"><label>kWh consumed</label><input value={kwh} onChange={(e) => setKwh(e.target.value)} placeholder="7674" /></div>
-              <div className="field"><label>kVAh billed</label><input value={kvah} onChange={(e) => setKvah(e.target.value)} placeholder="8935" /></div>
+              <div className="field"><label>Previous kWh reading</label><input inputMode="decimal" value={prevKwh} onChange={(e) => setPrevKwh(e.target.value)} placeholder="e.g. 152300" /></div>
+              <div className="field"><label>Present kWh reading</label><input inputMode="decimal" value={presKwh} onChange={(e) => setPresKwh(e.target.value)} placeholder="e.g. 159974" /></div>
             </div>
+            {prevKwh !== "" && presKwh !== "" && parseFloat(presKwh) < parseFloat(prevKwh) && (
+              <div style={{ fontSize: 12, color: 'var(--brick)', marginTop: -6, marginBottom: 10 }}>Present reading is smaller than previous. Please check.</div>
+            )}
+            <div className="row2">
+              <div className="field"><label>MF (multiplication factor)</label><input inputMode="decimal" value={mf === "NA" ? "" : mf} onChange={(e) => setMf(e.target.value || "NA")} placeholder="1" /></div>
+              <div className="field"><label>kWh consumed{prevKwh !== "" && presKwh !== "" ? " (from readings)" : ""}</label><input value={kwh} onChange={(e) => setKwh(e.target.value)} placeholder="7674" /></div>
+            </div>
+            <div className="field"><label>Billed units (kVAh)</label><input value={kvah} onChange={(e) => setKvah(e.target.value)} placeholder="8935" /></div>
             <div className="field"><label>Energy charge (₹ per kVAh)</label><input value={tariff} onChange={(e) => setTariff(e.target.value)} placeholder="8.18" /></div>
           </div>
 
           <div className="panel">
             <h2><span className="num">3</span>The math</h2>
-            {calc.pfActual && (
+            {calc.pfActual > 1 && (
+              <div style={{ fontSize: 13, color: 'var(--brick)', marginBottom: 10 }}>kWh is more than kVAh, which a meter can't show. Please check the readings, MF and billed units.</div>
+            )}
+            {calc.pfActual && calc.pfActual <= 1 && (
               <div className="calc-row">
                 <span className="k">Power factor</span>
                 <span className="v" style={{ color: calc.pfActual < 0.9 ? 'var(--brick)' : calc.pfActual < 0.95 ? 'var(--mustard)' : 'var(--moss)' }}>
