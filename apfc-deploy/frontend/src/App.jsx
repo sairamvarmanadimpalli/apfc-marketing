@@ -143,6 +143,13 @@ export default function App() {
     const prev = parseFloat(prevKwh), pres = parseFloat(presKwh), m = parseFloat(mf) || 1;
     if (prevKwh !== "" && presKwh !== "" && pres >= prev) setKwh(String(Math.round((pres - prev) * m)));
   }, [prevKwh, presKwh, mf]);
+  // Editing the readings so they no longer give a total clears the old kWh (but a kWh from the photo/bill fetch stays until then).
+  const readingsTouched = React.useRef(false);
+  useEffect(() => {
+    if (!readingsTouched.current) { readingsTouched.current = true; return; }
+    const prev = parseFloat(prevKwh), pres = parseFloat(presKwh);
+    if (prevKwh === "" || presKwh === "" || pres < prev) setKwh("");
+  }, [prevKwh, presKwh]);
   useEffect(() => { document.title = `APFC Calculator · ${BRAND.name}`; }, []);
 
   // Re-detect type and utility when SC number changes (if user hasn't manually picked)
@@ -785,16 +792,20 @@ export default function App() {
               <div className="field"><label>Connected Load (kW)</label><input value={connectedLoad} onChange={(e) => setConnectedLoad(e.target.value)} placeholder="39" /></div>
               <div className="field"><label>Recorded MD (kW or kVA)</label><input value={recordedMd} onChange={(e) => setRecordedMd(e.target.value)} placeholder="36.54" /></div>
             </div>
+            <div className="field" style={{ marginBottom: 6 }}><label>kWh consumed</label></div>
             <div className="row2">
-              <div className="field"><label>Previous kWh reading</label><input inputMode="decimal" value={prevKwh} onChange={(e) => setPrevKwh(e.target.value)} placeholder="e.g. 152300" /></div>
-              <div className="field"><label>Present kWh reading</label><input inputMode="decimal" value={presKwh} onChange={(e) => setPresKwh(e.target.value)} placeholder="e.g. 159974" /></div>
+              <div className="field"><label style={{ fontWeight: 400 }}>Previous reading</label><input inputMode="decimal" value={prevKwh} onChange={(e) => setPrevKwh(e.target.value)} placeholder="e.g. 152300" /></div>
+              <div className="field"><label style={{ fontWeight: 400 }}>Present reading</label><input inputMode="decimal" value={presKwh} onChange={(e) => setPresKwh(e.target.value)} placeholder="e.g. 159974" /></div>
             </div>
-            {prevKwh !== "" && presKwh !== "" && parseFloat(presKwh) < parseFloat(prevKwh) && (
-              <div style={{ fontSize: 12, color: 'var(--brick)', marginTop: -6, marginBottom: 10 }}>Present reading is smaller than previous. Please check.</div>
-            )}
-            <div className="row2">
-              <div className="field"><label>MF (multiplication factor)</label><input inputMode="decimal" value={mf === "NA" ? "" : mf} onChange={(e) => setMf(e.target.value || "NA")} placeholder="1" /></div>
-              <div className="field"><label>kWh consumed{prevKwh !== "" && presKwh !== "" ? " (from readings)" : ""}</label><input value={kwh} onChange={(e) => setKwh(e.target.value)} placeholder="7674" /></div>
+            <div className="row2" style={{ alignItems: 'end' }}>
+              <div className="field"><label style={{ fontWeight: 400 }}>MF (multiplication factor)</label><input inputMode="decimal" value={mf === "NA" ? "" : mf} onChange={(e) => setMf(e.target.value || "NA")} placeholder="1" /></div>
+              <div className="field" style={{ fontSize: 15, fontWeight: 700, paddingBottom: 10 }}>
+                {prevKwh !== "" && presKwh !== "" && parseFloat(presKwh) < parseFloat(prevKwh)
+                  ? <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--brick)' }}>Present reading is smaller than previous. Please check.</span>
+                  : kwh
+                    ? <>= {Number(kwh).toLocaleString("en-IN")} kWh <span style={{ display: 'block', fontSize: 11, fontWeight: 400, color: 'var(--ink-soft)' }}>{prevKwh !== "" && presKwh !== "" ? `(${presKwh} − ${prevKwh}) × ${parseFloat(mf) || 1}` : "from the bill"}</span></>
+                    : <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--ink-soft)' }}>Enter both readings</span>}
+              </div>
             </div>
             <div className="field"><label>Billed units (kVAh)</label><input value={kvah} onChange={(e) => setKvah(e.target.value)} placeholder="8935" /></div>
             <div className="field"><label>Energy charge (₹ per kVAh)</label><input value={tariff} onChange={(e) => setTariff(e.target.value)} placeholder="8.18" /></div>
