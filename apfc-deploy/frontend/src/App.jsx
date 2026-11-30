@@ -26,140 +26,34 @@ function getApiBase() {
 }
 
 // ---------------------------------------------------------------------------
-// PRICING & SIZING (Actual DeepAndWide panel configurations)
+// PANEL MODELS (the 16 models in the Concap APFC brochure). No prices on the calculator.
 // ---------------------------------------------------------------------------
-
-// Actual panel SKUs manufactured by DeepAndWide
-const PANEL_CONFIGS = [
-  { rating: 11, steps: [1, 2, 3, 5] },
-  { rating: 15, steps: [2, 3, 5, 5] },
-  { rating: 20, steps: [2, 3, 5, 10] },
-  { rating: 25, steps: [2, 3, 5, 5, 10] },
-  { rating: 30, steps: [2, 3, 5, 10, 10] },
-  { rating: 35, steps: [2, 3, 5, 5, 10, 10] },
-  { rating: 40, steps: [2, 3, 5, 10, 20] },
-  { rating: 45, steps: [2, 3, 5, 5, 10, 20] },
-  { rating: 50, steps: [2, 3, 5, 10, 10, 20] },
-  { rating: 60, steps: [2, 3, 5, 10, 20, 20] },
-  { rating: 70, steps: [2, 3, 5, 10, 10, 20, 20] },
-  { rating: 80, steps: [2, 3, 5, 10, 20, 20, 20] },
-  { rating: 90, steps: [2, 3, 5, 10, 10, 20, 20, 20] },
-  { rating: 100, steps: [2, 3, 5, 10, 20, 20, 20, 20] },
-  { rating: 110, steps: [2, 3, 5, 10, 10, 20, 20, 20, 20] },
-  { rating: 120, steps: [2, 3, 5, 10, 20, 20, 20, 20, 20] },
+const PANEL_MODELS = [
+  { kvar: 13.75, steps: [1.25, 2.5, 2.5, 2.5, 5], relays: 5, incomer: "63 A" },
+  { kvar: 18.75, steps: [1.25, 2.5, 5, 5, 5], relays: 5, incomer: "63 A" },
+  { kvar: 23.75, steps: [1.25, 2.5, 5, 5, 10], relays: 5, incomer: "63 A" },
+  { kvar: 28.75, steps: [1.25, 2.5, 5, 10, 10], relays: 5, incomer: "63 A" },
+  { kvar: 33.75, steps: [1.25, 2.5, 5, 5, 10, 10], relays: 6, incomer: "100 A" },
+  { kvar: 38.75, steps: [1.25, 2.5, 5, 10, 20], relays: 5, incomer: "100 A" },
+  { kvar: 43.75, steps: [1.25, 2.5, 5, 5, 10, 20], relays: 6, incomer: "100 A" },
+  { kvar: 48.75, steps: [1.25, 2.5, 5, 10, 10, 20], relays: 6, incomer: "100 A" },
+  { kvar: 53.75, steps: [1.25, 2.5, 5, 5, 10, 10, 20], relays: 7, incomer: "160 A" },
+  { kvar: 58.75, steps: [1.25, 2.5, 5, 10, 20, 20], relays: 6, incomer: "160 A" },
+  { kvar: 63.75, steps: [1.25, 2.5, 5, 5, 10, 20, 20], relays: 7, incomer: "160 A" },
+  { kvar: 68.75, steps: [1.25, 2.5, 5, 10, 10, 20, 20], relays: 7, incomer: "160 A" },
+  { kvar: 73.75, steps: [1.25, 2.5, 5, 5, 10, 10, 20, 20], relays: 8, incomer: "160 A" },
+  { kvar: 78.75, steps: [1.25, 2.5, 5, 10, 20, 20, 20], relays: 7, incomer: "160 A" },
+  { kvar: 83.75, steps: [1.25, 2.5, 5, 5, 10, 20, 20, 20], relays: 8, incomer: "200 A" },
+  { kvar: 88.75, steps: [1.25, 2.5, 5, 10, 10, 20, 20, 20], relays: 8, incomer: "200 A" },
 ];
+const KVAR_PER_KW = 0.8; // Sairam, 30 Nov 2026: kVAr required = 0.8 × contracted load
 
-// Calculate cost for a single capacitor step
-function priceForStep(stepKvar) {
-  if (stepKvar === 1) return 2400;
-  if (stepKvar === 2) return 4000;
-  if (stepKvar === 3) return 5400;
-  if (stepKvar === 5) return 8000;
-  // After 5 kVAR: minimum ₹1400 per kVAR
-  if (stepKvar === 10) return 14000;
-  if (stepKvar === 20) return 28000;
-  if (stepKvar === 40) return 56000;
-  // Fallback for any other size: ₹1400/kVAR minimum
-  return stepKvar * 1400;
+/** Smallest brochure model that covers the need ("always round up"); null above 88.75 kVAr (parallel / custom build). */
+function pickModel(requiredKvar) {
+  if (!(requiredKvar > 0)) return null;
+  return PANEL_MODELS.find((m) => m.kvar >= requiredKvar) || null;
 }
 
-// Calculate total panel cost from step configuration
-function calculatePanelCost(steps, customAddon = 0, withoutInstallation = false) {
-  let baseCost = steps.reduce((total, step) => total + priceForStep(step), 0);
-
-  // Add custom addon cost (1 or 2 kVAR)
-  if (customAddon > 0) {
-    baseCost += priceForStep(customAddon);
-  }
-
-  // Add ₹3000 minimum charge if panel cost < ₹40,000
-  if (baseCost < 40000) {
-    baseCost += 3000;
-  }
-
-  // Apply 5% discount if without installation
-  if (withoutInstallation) {
-    baseCost = baseCost * 0.95;
-  }
-
-  return Math.round(baseCost);
-}
-
-function pickStepProgression(requiredKvar) {
-  // Rounding rules: ≤45 → nearest 5, >45 → nearest 10
-  let rounded;
-  if (requiredKvar <= 45) {
-    rounded = Math.ceil(requiredKvar / 5) * 5;
-  } else {
-    rounded = Math.ceil(requiredKvar / 10) * 10;
-  }
-
-  // Find the smallest standard panel that meets or exceeds the requirement
-  const panel = PANEL_CONFIGS.find(p => p.rating >= rounded);
-
-  if (panel) {
-    return {
-      steps: panel.steps,
-      total: panel.rating,
-      oversized: false
-    };
-  }
-
-  // For loads > 120 kVAR, build custom configuration
-  // Rule: Each step must be ≤ sum of all previous steps (prevents oscillation)
-  const steps = [2, 3, 5]; // Fixed base steps
-  let sumSoFar = 10; // 2+3+5
-  let remaining = rounded - sumSoFar;
-
-  // Available capacitor sizes
-  const availableSteps = [40, 20, 10, 5]; // Largest to smallest
-
-  while (remaining > 0 && steps.length < 16) {
-    // Find largest step that:
-    // 1. Doesn't exceed sum of all previous steps
-    // 2. Helps us reach the target
-    let chosenStep = null;
-
-    for (const step of availableSteps) {
-      if (step <= sumSoFar && step <= remaining + 10) {
-        chosenStep = step;
-        break;
-      }
-    }
-
-    // If no step fits the sum rule, use the sum itself
-    if (!chosenStep) {
-      chosenStep = Math.min(sumSoFar, remaining);
-      // Round to nearest available step
-      if (chosenStep >= 35) chosenStep = 40;
-      else if (chosenStep >= 15) chosenStep = 20;
-      else if (chosenStep >= 7) chosenStep = 10;
-      else chosenStep = 5;
-    }
-
-    steps.push(chosenStep);
-    sumSoFar += chosenStep;
-    remaining -= chosenStep;
-  }
-
-  // If still need more capacity after 16 channels, use combined capacitors
-  while (remaining > 0) {
-    // Use 40 kVAR (20+20 combined), respecting sum rule
-    const maxAllowed = sumSoFar; // Can't exceed sum of previous
-    const step = Math.min(40, maxAllowed, remaining + 10);
-    steps.push(step);
-    sumSoFar += step;
-    remaining -= step;
-  }
-
-  const total = steps.reduce((sum, s) => sum + s, 0);
-
-  return {
-    steps,
-    total,
-    oversized: total > 120 // Show note for custom configs
-  };
-}
 
 // HT vs LT auto-detect — letters prefix = HT (e.g. MCL3800), pure digits = LT
 function detectType(scno) {
@@ -200,8 +94,6 @@ export default function App() {
   const [billPreview, setBillPreview] = useState(null);
   const [resolvedType, setResolvedType] = useState(null);
   const [resolvedUtility, setResolvedUtility] = useState(null);
-  const [customAddon, setCustomAddon] = useState(0); // 0, 1, or 2 kVAR
-  const [withoutInstallation, setWithoutInstallation] = useState(false);
   const [mf, setMf] = useState("NA"); // Multiplication factor
 
   // Customer information
@@ -247,119 +139,14 @@ export default function App() {
     // The panel holds PF at 0.99, not 1.0, so the bill afterwards is still kWh / 0.99 kVAh; the saving is what drops away.
     const monthlySavingRs = Math.max(0, va - k / 0.99) * t;
 
-    // Smart kVAR sizing based on actual power factor and usage patterns
-    let requiredKvarRaw = 0;
-    let pfActual = null;
-    let sizingBasis = "CL";
-    let sizingMethod = "PF"; // PF-based or fallback
-
-    // Step 1: Calculate actual power factor from bill
-    pfActual = va > 0 ? k / va : null;
-
-    // Step 2: Smart base load selection based on utilization pattern
-    // Utilization ratio tells us how the connection is being used
-    const utilization = cl > 0 ? rmd / cl : 1;
-    let baseLoad;
-
-    // sizingNote provides plain-English context for the sizing decision
-    let sizingNote = "";
-
-    if (rmd <= 0 || cl <= 0) {
-      // Missing data - use whichever is available
-      baseLoad = rmd > 0 ? rmd : cl;
-      sizingBasis = rmd > 0 ? "RMD" : "CL";
-      sizingNote = "using available data";
-    } else if (utilization > 1.1) {
-      // Significantly overloaded (>110%) - size for actual demand
-      baseLoad = rmd;
-      sizingBasis = "RMD";
-      sizingNote = "you're drawing more than contracted";
-    } else if (utilization > 1.0) {
-      // Slightly overloaded - size for actual demand
-      baseLoad = rmd;
-      sizingBasis = "RMD";
-      sizingNote = "sized on actual demand";
-    } else if (utilization < 0.5) {
-      // Severely under-utilized (<50%) - likely seasonal or backup connection
-      baseLoad = rmd;
-      sizingBasis = "RMD";
-      sizingNote = "sized conservatively for actual usage";
-    } else if (utilization < 0.8) {
-      // Under-utilized - size for actual demand to avoid over-design
-      baseLoad = rmd;
-      sizingBasis = "RMD";
-      sizingNote = "sized for actual demand, not over-designed";
-    } else {
-      // Normal utilization (80-100%) - size for contracted capacity
-      baseLoad = cl;
-      sizingBasis = "CL";
-      sizingNote = "sized for contracted load";
-    }
-
-    // Step 3: Calculate kVAR multiplier based on actual PF
-    // Formula: kVAR = kW × (tan(acos(PF_current)) - tan(acos(PF_target)))
-    const targetPF = 0.99;
-    let kvarMultiplier;
-
-    if (pfActual && pfActual > 0.5 && pfActual < 0.99) {
-      // Use actual PF-based calculation
-      const tanCurrent = Math.tan(Math.acos(pfActual));
-      const tanTarget = Math.tan(Math.acos(targetPF));
-      kvarMultiplier = tanCurrent - tanTarget;
-      sizingMethod = "PF";
-    } else if (pfActual && pfActual >= 0.99) {
-      // PF already excellent - minimal correction needed
-      kvarMultiplier = 0.15;
-      sizingMethod = "MIN";
-    } else {
-      // No valid PF data - assume poor PF (~0.80)
-      kvarMultiplier = 0.60; // tan(acos(0.80)) - tan(acos(0.99)) ≈ 0.60
-      sizingMethod = "EST";
-    }
-
-    // Step 4: Apply safety margin
-    // 10% margin for peak demand variations
-    const safetyMargin = 1.1;
-
-    requiredKvarRaw = baseLoad * kvarMultiplier * safetyMargin;
-
-    // Step 5: Ensure minimum viable panel (11 kVAR smallest)
-    // But only if there's actual reactive loss
-    if (reactiveDiff > 100 && requiredKvarRaw < 11) {
-      requiredKvarRaw = 11;
-    }
-
-    console.log('[APFC Sizing]', {
-      pfActual: pfActual?.toFixed(3),
-      utilization: utilization.toFixed(2),
-      baseLoad,
-      sizingBasis,
-      sizingNote,
-      kvarMultiplier: kvarMultiplier.toFixed(3),
-      sizingMethod,
-      requiredKvarRaw: requiredKvarRaw.toFixed(1)
-    });
-
-    const requiredKvar = Math.ceil(requiredKvarRaw / 5) * 5 || 0;
-    const stepResult = pickStepProgression(requiredKvar);
-    const recommendedKvar = stepResult.total + customAddon;
-    const panelCost = calculatePanelCost(stepResult.steps, customAddon, withoutInstallation);
-    const avgCostPerKvar = recommendedKvar > 0 ? Math.round(panelCost / recommendedKvar) : 0;
-    const roiMonths = monthlySavingRs > 0 ? panelCost / monthlySavingRs : 0;
+    const pfActual = va > 0 ? k / va : null;
+    const requiredKvar = cl * KVAR_PER_KW;
+    const model = pickModel(requiredKvar);
     return {
-      reactiveDiff, monthlyLossRs, annualLossRs, monthlySavingRs, requiredKvarRaw,
-      recommendedKvar, panelCost, avgCostPerKvar, roiMonths,
-      steps: stepResult.steps,
-      oversized: stepResult.oversized,
-      pfActual,
-      sizingBasis,
-      sizingNote,
-      sizingMethod,
-      baseLoad,
-      kvarMultiplier,
-      utilization,
+      reactiveDiff, monthlyLossRs, annualLossRs, monthlySavingRs, pfActual,
+      requiredKvar, model, custom: requiredKvar > 0 && !model,
     };
-  }, [connectedLoad, recordedMd, kwh, kvah, tariff, resolvedType, customAddon, withoutInstallation]);
+  }, [connectedLoad, recordedMd, kwh, kvah, tariff, resolvedType]);
 
   const handleFetch = async () => {
     if (!scno.trim()) {
@@ -473,12 +260,12 @@ export default function App() {
         business: custBusiness || "—",
         scNumber: scno || "—",
         serviceType: resolvedType || "—",
-        panelRating: calc.recommendedKvar,
-        stepProgression: calc.steps.join(" • ") + (customAddon > 0 ? ` + ${customAddon}` : ""),
-        panelCost: calc.panelCost,
-        avgCostPerKvar: calc.avgCostPerKvar,
-        withoutInstallation: withoutInstallation ? "Yes" : "No",
-        roiMonths: calc.roiMonths > 0 ? calc.roiMonths.toFixed(1) : "—",
+        panelRating: calc.model ? calc.model.kvar : calc.custom ? `Custom (${calc.requiredKvar.toFixed(1)} kVAr)` : "—",
+        stepProgression: calc.model ? calc.model.steps.join(" • ") : "—",
+        panelCost: "—",
+        avgCostPerKvar: "—",
+        withoutInstallation: "—",
+        roiMonths: "—",
         monthlyLoss: calc.monthlyLossRs,
         annualLoss: calc.annualLossRs,
         connectedLoad: connectedLoad || "—",
@@ -811,7 +598,7 @@ export default function App() {
       <div className="container">
         <div className="header">
           <h1><em>APFC</em> Calculator</h1>
-          <div className="sub">Auto-size panels and calculate ROI from TSSPDCL &amp; APEPDCL bills — LT and HT supported</div>
+          <div className="sub">Find the right APFC panel and your monthly loss from TSSPDCL &amp; APEPDCL bills — LT and HT supported</div>
         </div>
 
         <div className="grid">
@@ -918,135 +705,22 @@ export default function App() {
                 </span>
               </div>
             )}
-            <div className="calc-row">
-              <span className="k">Load utilization</span>
-              <span className="v">
-                {(calc.utilization * 100).toFixed(0)}%
-                {calc.utilization > 1.1 && <span style={{ color: 'var(--brick)', marginLeft: 6 }}>drawing more than contracted</span>}
-                {calc.utilization < 0.5 && <span style={{ color: 'var(--ink-soft)', marginLeft: 6 }}>low usage</span>}
-              </span>
-            </div>
-            <div className="calc-row"><span className="k">Reactive penalty (kVAh − kWh)</span><span className="v">{calc.reactiveDiff.toLocaleString("en-IN")}</span></div>
+<div className="calc-row"><span className="k">Reactive penalty (kVAh − kWh)</span><span className="v">{calc.reactiveDiff.toLocaleString("en-IN")}</span></div>
             <div className="calc-row"><span className="k">Monthly penalty</span><span className="v highlight">{fmtRs(calc.monthlyLossRs)}</span></div>
             <div className="calc-row"><span className="k">Annual penalty</span><span className="v">{fmtRs(calc.annualLossRs)}</span></div>
             <div className="calc-row"><span className="k">Monthly saving at PF 0.99</span><span className="v">{fmtRs(calc.monthlySavingRs)}</span></div>
-            <div className="calc-row">
-              <span className="k">
-                Panel size needed
-                <span style={{ fontSize: 10, opacity: 0.7, marginLeft: 4 }}>
-                  ({calc.sizingNote})
-                </span>
-              </span>
-              <span className="v">
-                {calc.recommendedKvar} kVAR
-              </span>
-            </div>
-            <div className="calc-row"><span className="k">Capacitor stages</span><span className="v" style={{ fontSize: 12 }}>{calc.steps.join(" + ")}{customAddon > 0 ? ` + ${customAddon}` : ""} kVAR</span></div>
-
-            <div style={{ marginTop: '16px', padding: '12px', background: 'rgba(0,0,0,0.02)', borderRadius: '8px', border: '1px solid var(--line)' }}>
-              <div style={{ marginBottom: '8px', fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", letterSpacing: '0.1em', color: 'var(--ink-soft)', textTransform: 'uppercase' }}>Options</div>
-
-              <div style={{ marginBottom: '10px' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={withoutInstallation}
-                    onChange={(e) => setWithoutInstallation(e.target.checked)}
-                    style={{ cursor: 'pointer' }}
-                  />
-                  <span>Without Installation (5% discount)</span>
-                </label>
-                {withoutInstallation && (
-                  <div style={{
-                    marginTop: '6px',
-                    marginLeft: '24px',
-                    fontSize: '11px',
-                    color: 'var(--accent-dark)',
-                    lineHeight: '1.4',
-                    fontStyle: 'italic'
-                  }}>
-                    Installation guide will be provided for your in-house electrician
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <div style={{ fontSize: '12px', marginBottom: '6px', color: 'var(--ink-soft)' }}>Custom Add-on:</div>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    onClick={() => setCustomAddon(0)}
-                    style={{
-                      flex: 1,
-                      padding: '6px 12px',
-                      fontSize: '12px',
-                      border: customAddon === 0 ? '2px solid var(--accent-dark)' : '1px solid var(--line)',
-                      background: customAddon === 0 ? 'var(--accent-dark)' : 'white',
-                      color: customAddon === 0 ? 'white' : 'var(--ink)',
-                      borderRadius: '6px',
-                      cursor: 'pointer',
-                      fontWeight: customAddon === 0 ? 600 : 400
-                    }}
-                  >None</button>
-                  <button
-                    onClick={() => setCustomAddon(1)}
-                    style={{
-                      flex: 1,
-                      padding: '6px 12px',
-                      fontSize: '12px',
-                      border: customAddon === 1 ? '2px solid var(--accent-dark)' : '1px solid var(--line)',
-                      background: customAddon === 1 ? 'var(--accent-dark)' : 'white',
-                      color: customAddon === 1 ? 'white' : 'var(--ink)',
-                      borderRadius: '6px',
-                      cursor: 'pointer',
-                      fontWeight: customAddon === 1 ? 600 : 400
-                    }}
-                  >+1 kVAR</button>
-                  <button
-                    onClick={() => setCustomAddon(2)}
-                    style={{
-                      flex: 1,
-                      padding: '6px 12px',
-                      fontSize: '12px',
-                      border: customAddon === 2 ? '2px solid var(--accent-dark)' : '1px solid var(--line)',
-                      background: customAddon === 2 ? 'var(--accent-dark)' : 'white',
-                      color: customAddon === 2 ? 'white' : 'var(--ink)',
-                      borderRadius: '6px',
-                      cursor: 'pointer',
-                      fontWeight: customAddon === 2 ? 600 : 400
-                    }}
-                  >+2 kVAR</button>
-                </div>
-              </div>
-            </div>
-
-            <div className="calc-row"><span className="k">Panel Cost</span><span className="v highlight">{fmtRs(calc.panelCost)}</span></div>
-            {(() => {
-              const baseCost = calculatePanelCost(calc.steps, 0, false);
-              const withAddon = customAddon > 0 ? calculatePanelCost(calc.steps, customAddon, false) : baseCost;
-              const hasMinCharge = baseCost < 40000;
-              return (baseCost < 40000 || customAddon > 0 || withoutInstallation) && (
-                <div style={{ fontSize: '11px', color: 'var(--ink-soft)', marginTop: '-8px', marginBottom: '8px', paddingLeft: '4px' }}>
-                  {hasMinCharge && <div>Incl. ₹3,000 minimum charge</div>}
-                  {customAddon > 0 && <div>+₹{priceForStep(customAddon).toLocaleString("en-IN")} for {customAddon} kVAR add-on</div>}
-                  {withoutInstallation && <div>5% discount applied</div>}
-                </div>
-              );
-            })()}
-            <div className="calc-row"><span className="k">Avg. Cost / kVAR</span><span className="v">₹{calc.avgCostPerKvar.toLocaleString("en-IN")}</span></div>
-            <div className="calc-row"><span className="k">ROI</span><span className="v highlight">{calc.roiMonths > 0 ? calc.roiMonths.toFixed(1) + " months" : "—"}</span></div>
-
-            {calc.oversized && (
-              <div style={{
-                marginTop: '16px',
-                padding: '12px 16px',
-                background: '#e8f5e9',
-                border: '2px solid #2e7d32',
-                borderRadius: '8px',
-                fontSize: '13px',
-                lineHeight: '1.6'
-              }}>
-                <strong style={{ color: '#2e7d32', display: 'block', marginBottom: '4px' }}>✓ Custom Configuration</strong>
-                This is a custom panel ({'>'}{calc.steps.length} channels). We'll confirm the exact configuration and provide a detailed quote. Call us at <a href="tel:+919866419393" style={{ color: '#2e7d32', fontWeight: 600 }}>+91 98664 19393</a>.
+            <div className="calc-row"><span className="k">kVAr required (0.8 × connected load)</span><span className="v">{calc.requiredKvar > 0 ? calc.requiredKvar.toFixed(2) + " kVAr" : "—"}</span></div>
+            {calc.model && (
+              <>
+                <div className="calc-row"><span className="k">Recommended panel</span><span className="v highlight">{calc.model.kvar} kVAr</span></div>
+                <div className="calc-row"><span className="k">Capacitor steps</span><span className="v" style={{ fontSize: 12 }}>{calc.model.steps.join(" + ")} kVAr</span></div>
+                <div className="calc-row"><span className="k">Relays · Incomer</span><span className="v">{calc.model.relays} · {calc.model.incomer}</span></div>
+              </>
+            )}
+            {calc.custom && (
+              <div style={{ marginTop: '16px', padding: '12px 16px', background: '#e8f5e9', border: '2px solid #2e7d32', borderRadius: '8px', fontSize: '13px', lineHeight: '1.6' }}>
+                <strong style={{ color: '#2e7d32', display: 'block', marginBottom: '4px' }}>Custom build</strong>
+                Above 88.75 kVAr we use panels in parallel or a custom build. Call us at <a href="tel:+919866419393" style={{ color: '#2e7d32', fontWeight: 600 }}>+91 98664 19393</a>.
               </div>
             )}
 
@@ -1090,7 +764,7 @@ export default function App() {
               />
             </div>
             <div style={{ marginTop: '16px', padding: '12px', background: 'rgba(0,0,0,0.02)', borderRadius: '8px', fontSize: '12px', color: 'var(--ink-soft)' }}>
-              <strong>Summary:</strong> {calc.recommendedKvar} kVAR APFC Panel • {fmtRs(calc.panelCost)} • ROI: {calc.roiMonths > 0 ? calc.roiMonths.toFixed(1) + " months" : "—"}
+              <strong>Summary:</strong> {calc.model ? `${calc.model.kvar} kVAr APFC panel (${calc.model.steps.join(" + ")})` : calc.custom ? "Custom APFC panel" : "—"} • Saving {fmtRs(calc.monthlySavingRs)}/month
             </div>
 
             {submitMsg && (
@@ -1133,11 +807,11 @@ export default function App() {
                 <div className="field-row"><span className="lbl">Apparent</span><span className="val">{kvah ? kvah.toLocaleString("en-IN") : "NA"}</span></div>
                 <div className="field-row"><span className="lbl">Load</span><span className="val">{connectedLoad || "NA"} kW</span></div>
                 <div className="field-row"><span className="lbl">Real</span><span className="val">{kwh ? kwh.toLocaleString("en-IN") : "NA"}</span></div>
-                <div className="field-row"><span className="lbl">Panel</span><span className="val">{calc.recommendedKvar || "NA"} kVAR</span></div>
+                <div className="field-row"><span className="lbl">Panel</span><span className="val">{calc.model ? calc.model.kvar + " kVAr" : calc.custom ? "Custom" : "NA"}</span></div>
                 <div className="field-row"><span className="lbl">Penalty</span><span className="val">{calc.reactiveDiff ? calc.reactiveDiff.toLocaleString("en-IN") : "NA"}</span></div>
-                <div className="field-row"><span className="lbl">Price</span><span className="val">{calc.panelCost ? "₹" + calc.panelCost.toLocaleString("en-IN") : "NA"}</span></div>
+                <div className="field-row"><span className="lbl">Relays</span><span className="val">{calc.model ? calc.model.relays : "NA"}</span></div>
                 <div className="field-row"><span className="lbl">You lose</span><span className="val">{calc.monthlyLossRs > 0 ? "₹" + Math.round(calc.monthlyLossRs).toLocaleString("en-IN") + "/mo" : "NA"}</span></div>
-                <div className="field-row"><span className="lbl">Payback</span><span className="val">{calc.roiMonths > 0 ? calc.roiMonths.toFixed(0) + " months" : "NA"}</span></div>
+                <div className="field-row"><span className="lbl">Saving</span><span className="val">{calc.monthlySavingRs > 0 ? "₹" + Math.round(calc.monthlySavingRs).toLocaleString("en-IN") + "/mo" : "NA"}</span></div>
               </div>
               <div className="card-footer">
                 <span>{customerName ? customerName.toUpperCase().slice(0, 25) : (resolvedType || "—")}</span>
