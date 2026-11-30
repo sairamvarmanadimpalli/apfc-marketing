@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import {
-  Download, RefreshCw, AlertCircle, CheckCircle2, Loader2, ExternalLink, Zap
+  Download, RefreshCw, AlertCircle, CheckCircle2, Loader2, ExternalLink, Zap, Camera
 } from "lucide-react";
 
 /**
@@ -23,6 +23,35 @@ const DEFAULT_API_BASE = "https://apfc-bill-fetcher.sairamvarmanadimpalli.worker
 function getApiBase() {
   const params = new URLSearchParams(window.location.search);
   return params.get("api") || DEFAULT_API_BASE;
+}
+
+// ---------------------------------------------------------------------------
+// BRAND: one codebase, two builds. `VITE_BRAND=concap` builds the Concap copy at /concap-calculator/.
+// ---------------------------------------------------------------------------
+const BRAND = import.meta.env.VITE_BRAND === "concap"
+  ? { key: "Concap", name: "Concap Electtricals Pvt Ltd", card: "CONCAP CAPACITORS", logo: "concap-logo.png",
+      accent: "#e31921", accentDark: "#2e3a8c", accentLight: "#eef0fa", phone: "98664 19393", tel: "+919866419393" }
+  : { key: "DeepAndWide", name: "DeepAndWide Technologies", card: "DeepAndWide Technologies", logo: null,
+      accent: "#f87171", accentDark: "#dc2626", accentLight: "#fef2f2", phone: "98664 19393", tel: "+919866419393" };
+const BILL_READER_URL = "https://apfc-api.deepandwide.in/read-bill";
+const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbyQFq8Ps_MwZc3COzIaa-FLNkC3dFtRlMwQWFLXtju1L32ltkPewiYGKAuOy5jGON4/exec";
+
+/** Phone photo -> JPEG base64, longest side 1800 px, so uploads stay ~300-600 KB. */
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1800 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL("image/jpeg", 0.85).split(",")[1]);
+    };
+    img.onerror = () => reject(new Error("not an image"));
+    img.src = URL.createObjectURL(file);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -103,6 +132,12 @@ export default function App() {
   const [custBusiness, setCustBusiness] = useState("");
   const [submitState, setSubmitState] = useState("idle"); // idle | submitting | success | error
   const [submitMsg, setSubmitMsg] = useState("");
+  const [photoState, setPhotoState] = useState("idle"); // idle | reading | done | error
+  const [photoMsg, setPhotoMsg] = useState("");
+  const [saveAsk, setSaveAsk] = useState(false); // name + phone popup before Save as PDF
+  const [saveMsg, setSaveMsg] = useState("");
+  const [savedLead, setSavedLead] = useState(false);
+  useEffect(() => { document.title = `APFC Calculator · ${BRAND.name}`; }, []);
 
   // Re-detect type and utility when SC number changes (if user hasn't manually picked)
   useEffect(() => {
@@ -249,46 +284,13 @@ export default function App() {
     setSubmitMsg("Submitting your information...");
 
     try {
-      // Google Apps Script Web App URL (needs to be deployed by user)
-      const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbyQFq8Ps_MwZc3COzIaa-FLNkC3dFtRlMwQWFLXtju1L32ltkPewiYGKAuOy5jGON4/exec";
-
-      const leadData = {
-        timestamp: new Date().toISOString(),
-        name: custName,
-        phone: custPhone,
-        email: custEmail || "—",
-        business: custBusiness || "—",
-        scNumber: scno || "—",
-        serviceType: resolvedType || "—",
-        panelRating: calc.model ? calc.model.kvar : calc.custom ? `Custom (${calc.requiredKvar.toFixed(1)} kVAr)` : "—",
-        stepProgression: calc.model ? calc.model.steps.join(" • ") : "—",
-        panelCost: "—",
-        avgCostPerKvar: "—",
-        withoutInstallation: "—",
-        roiMonths: "—",
-        monthlyLoss: calc.monthlyLossRs,
-        annualLoss: calc.annualLossRs,
-        connectedLoad: connectedLoad || "—",
-        recordedMd: recordedMd || "—",
-        kwh: kwh || "—",
-        kvah: kvah || "—",
-      };
-
-      const resp = await fetch(GOOGLE_SHEET_URL, {
-        method: "POST",
-        mode: "no-cors", // Google Apps Script requires this
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(leadData),
-      });
-
-      // With no-cors mode, we can't read response, so assume success
+      await sendLead("Quote request");
       setSubmitState("success");
       setSubmitMsg("Thank you! We'll contact you soon.");
+      setSavedLead(true);
 
       // Clear form after 3 seconds
       setTimeout(() => {
-        setCustName("");
-        setCustPhone("");
         setCustEmail("");
         setCustBusiness("");
         setSubmitState("idle");
@@ -301,8 +303,86 @@ export default function App() {
     }
   };
 
+  const sendLead = async (trigger) => {
+      const leadData = {
+        timestamp: new Date().toISOString(),
+        name: custName.trim(),
+        phone: custPhone.trim(),
+        email: custEmail || "—",
+        business: custBusiness || "—",
+        scNumber: scno || "—",
+        serviceType: resolvedType || "—",
+        panelRating: calc.model ? calc.model.kvar : calc.custom ? `Custom (${calc.requiredKvar.toFixed(1)} kVAr)` : "—",
+        stepProgression: calc.model ? calc.model.steps.join(" • ") : "—",
+        panelCost: "—",
+        avgCostPerKvar: "—",
+        withoutInstallation: `${BRAND.key} · ${trigger}`, // old 5%-option column, now "source": the sheet script writes fixed columns
+        roiMonths: "—",
+        monthlyLoss: calc.monthlyLossRs,
+        annualLoss: calc.annualLossRs,
+        connectedLoad: connectedLoad || "—",
+        recordedMd: recordedMd || "—",
+        kwh: kwh || "—",
+        kvah: kvah || "—",
+      };
+
+      await fetch(GOOGLE_SHEET_URL, {
+        method: "POST",
+        mode: "no-cors", // Google Apps Script requires this; the response can't be read
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(leadData),
+      });
+  };
+
+  const validPhone = (p) => /^(?:\+?91)?[6-9]\d{9}$/.test(p.replace(/[\s-]/g, ""));
+
+  // Save as PDF: take name + phone first (once per visit), store them, then print.
+  const handlePrint = () => (savedLead ? window.print() : (setSaveMsg(""), setSaveAsk(true)));
+  const saveAndPrint = async () => {
+    if (!custName.trim() || !validPhone(custPhone)) {
+      setSaveMsg("Please enter your name and a 10-digit mobile number.");
+      return;
+    }
+    setSaveMsg("Saving…");
+    try {
+      await sendLead("Saved PDF");
+    } catch {
+      // still let them have their PDF; a lost lead is better than a blocked customer
+    }
+    setSavedLead(true);
+    setSaveAsk(false);
+    setTimeout(() => window.print(), 100);
+  };
+
+  const readBillPhoto = async (file) => {
+    if (!file) return;
+    setPhotoState("reading");
+    setPhotoMsg("Reading your bill…");
+    try {
+      const image = await shrinkPhoto(file);
+      const r = await fetch(BILL_READER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image, mime: "image/jpeg" }) });
+      const j = await r.json();
+      const d = j.data || {};
+      if (d.consumerName) setCustomerName(d.consumerName);
+      if (d.scNumber) setScno(d.scNumber);
+      const load = d.connectedLoadKw || d.contractedDemandKva;
+      if (load) setConnectedLoad(String(load));
+      const md = d.recordedMdKw || d.recordedMdKva;
+      if (md) setRecordedMd(String(md));
+      if (d.kwh) setKwh(String(Math.round(d.kwh)));
+      if (d.kvah) setKvah(String(Math.round(d.kvah)));
+      if (d.energyChargeRate) setTariff(String(d.energyChargeRate));
+      if (d.multiplicationFactor) setMf(String(d.multiplicationFactor));
+      if (!j.ok) throw new Error(j.error);
+      setPhotoState("done");
+      setPhotoMsg(d.kvah ? "Filled from your bill photo. Please check the numbers." : "Filled what we could read. kVAh is not on this bill: please type it in.");
+    } catch (e) {
+      setPhotoState("error");
+      setPhotoMsg(e.message && e.message !== "Failed to fetch" && e.message !== "not an image" ? e.message : "Could not read this photo. Please try again or type the values in.");
+    }
+  };
+
   const fmtRs = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
-  const handlePrint = () => window.print();
 
   return (
     <div style={{
@@ -320,9 +400,9 @@ export default function App() {
           --ink-soft: #6b7280;
           --paper: #fffbfa;
           --paper-warm: #fff5f3;
-          --accent: #f87171;
-          --accent-dark: #dc2626;
-          --accent-light: #fef2f2;
+          --accent: ${BRAND.accent};
+          --accent-dark: ${BRAND.accentDark};
+          --accent-light: ${BRAND.accentLight};
           --sand: #fef7f6;
           --line: rgba(31,31,31,.08);
           --shadow-sm: 0 1px 2px rgba(31,31,31,.04);
@@ -590,7 +670,9 @@ export default function App() {
 
       <nav className="app-nav">
         <div className="nav-inner">
-          <div className="logo">Deep<span>&</span>Wide</div>
+          {BRAND.logo
+            ? <img src={import.meta.env.BASE_URL + BRAND.logo} alt={BRAND.name} style={{ height: 34, mixBlendMode: "multiply" }} />
+            : <div className="logo">Deep<span>&</span>Wide</div>}
           <div className="nav-kicker">APFC Calculator · {resolvedUtility || "TSSPDCL"} {resolvedUtility === "APEPDCL" ? "(AP Eastern)" : "(Telangana)"}</div>
         </div>
       </nav>
@@ -683,6 +765,15 @@ export default function App() {
 
             <div style={{ height: 32 }} />
             <h2><span className="num">2</span>Your bill</h2>
+            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '12px', border: '2px dashed var(--accent)', borderRadius: 10, cursor: 'pointer', marginBottom: 8, fontWeight: 600, color: 'var(--accent-dark)' }}>
+              {photoState === "reading" ? <Loader2 size={16} className="spin" /> : <Camera size={16} />}
+              {photoState === "reading" ? "Reading your bill…" : "Upload a photo of the bill"}
+              <input type="file" accept="image/*" style={{ display: 'none' }} disabled={photoState === "reading"} onChange={(e) => { readBillPhoto(e.target.files[0]); e.target.value = ""; }} />
+            </label>
+            {photoMsg && photoState !== "reading" && (
+              <div style={{ fontSize: 12, marginBottom: 12, color: photoState === "error" ? 'var(--brick)' : 'var(--moss)' }}>{photoMsg}</div>
+            )}
+            <div style={{ fontSize: 11, color: 'var(--ink-soft)', marginBottom: 12, textAlign: 'center' }}>or type the values below</div>
             <div className="field"><label>Customer Name</label><input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="e.g. B SRINIVAS" /></div>
             <div className="row2">
               <div className="field"><label>Connected Load (kW)</label><input value={connectedLoad} onChange={(e) => setConnectedLoad(e.target.value)} placeholder="39" /></div>
@@ -720,7 +811,7 @@ export default function App() {
             {calc.custom && (
               <div style={{ marginTop: '16px', padding: '12px 16px', background: '#e8f5e9', border: '2px solid #2e7d32', borderRadius: '8px', fontSize: '13px', lineHeight: '1.6' }}>
                 <strong style={{ color: '#2e7d32', display: 'block', marginBottom: '4px' }}>Custom build</strong>
-                Above 88.75 kVAr we use panels in parallel or a custom build. Call us at <a href="tel:+919866419393" style={{ color: '#2e7d32', fontWeight: 600 }}>+91 98664 19393</a>.
+                Above 88.75 kVAr we use panels in parallel or a custom build. Call us at <a href={"tel:" + BRAND.tel} style={{ color: '#2e7d32', fontWeight: 600 }}>+91 {BRAND.phone}</a>.
               </div>
             )}
 
@@ -794,10 +885,27 @@ export default function App() {
           </div>
         </div>
 
+        {saveAsk && (
+          <div role="dialog" aria-modal="true" aria-label="Your details" onClick={(e) => e.target === e.currentTarget && setSaveAsk(false)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', zIndex: 50, padding: 16 }}>
+            <div className="panel" style={{ width: '100%', maxWidth: 380 }}>
+              <h2 style={{ marginTop: 0 }}>Save your report</h2>
+              <p style={{ fontSize: 13, color: 'var(--ink-soft)', marginTop: -4 }}>Enter your name and mobile number to download the PDF.</p>
+              <div className="field"><label>Name *</label><input autoFocus value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="Enter your name" /></div>
+              <div className="field"><label>Mobile number *</label><input type="tel" inputMode="numeric" value={custPhone} onChange={(e) => setCustPhone(e.target.value)} placeholder="e.g. 9876543210" /></div>
+              {saveMsg && <div style={{ fontSize: 12, color: saveMsg === "Saving…" ? 'var(--ink-soft)' : 'var(--brick)', marginBottom: 8 }}>{saveMsg}</div>}
+              <div className="actions" style={{ display: 'flex', gap: 8 }}>
+                <button className="btn-primary" onClick={saveAndPrint} disabled={saveMsg === "Saving…"}><Download size={16} /> Save as PDF</button>
+                <button className="btn-ghost" onClick={() => setSaveAsk(false)}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="print-area">
           <div className="card-wrap">
             <div className="pitch-card">
-              <div className="brand">DeepAndWide Technologies</div>
+              <div className="brand">{BRAND.card}</div>
               <div className="sc-rmd-row">
                 <span>SC: <strong>{scno || "NA"}</strong></span>
                 <span>MF: <strong>{mf}</strong></span>
@@ -815,7 +923,7 @@ export default function App() {
               </div>
               <div className="card-footer">
                 <span>{customerName ? customerName.toUpperCase().slice(0, 25) : (resolvedType || "—")}</span>
-                <span>DM your bill: 98664 19393</span>
+                <span>DM your bill: {BRAND.phone}</span>
               </div>
             </div>
           </div>
