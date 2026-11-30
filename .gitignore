@@ -36,3 +36,4 @@ desktop.ini
 # Misc
 *.zip
 *.tar.gz
+dist-concap/

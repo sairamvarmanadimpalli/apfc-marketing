@@ -34,6 +34,7 @@ jobs:
           cd apfc-deploy/frontend
           npm ci
           npm run build
+          VITE_BRAND=concap npx vite build --base /concap-calculator/ --outDir dist-concap
 
       - name: Prepare deployment
         run: |
@@ -41,6 +42,8 @@ jobs:
           cp -r src/* _site/
           mkdir -p _site/calculator
           cp -r apfc-deploy/frontend/dist/* _site/calculator/
+          mkdir -p _site/concap-calculator
+          cp -r apfc-deploy/frontend/dist-concap/* _site/concap-calculator/
 
       - name: Setup Pages
         uses: actions/configure-pages@v4
