@@ -244,6 +244,8 @@ export default function App() {
     const reactiveDiff = Math.max(0, va - k);
     const monthlyLossRs = reactiveDiff * t;
     const annualLossRs = monthlyLossRs * 12;
+    // The panel holds PF at 0.99, not 1.0, so the bill afterwards is still kWh / 0.99 kVAh; the saving is what drops away.
+    const monthlySavingRs = Math.max(0, va - k / 0.99) * t;
 
     // Smart kVAR sizing based on actual power factor and usage patterns
     let requiredKvarRaw = 0;
@@ -343,9 +345,9 @@ export default function App() {
     const recommendedKvar = stepResult.total + customAddon;
     const panelCost = calculatePanelCost(stepResult.steps, customAddon, withoutInstallation);
     const avgCostPerKvar = recommendedKvar > 0 ? Math.round(panelCost / recommendedKvar) : 0;
-    const roiMonths = monthlyLossRs > 0 ? panelCost / monthlyLossRs : 0;
+    const roiMonths = monthlySavingRs > 0 ? panelCost / monthlySavingRs : 0;
     return {
-      reactiveDiff, monthlyLossRs, annualLossRs, requiredKvarRaw,
+      reactiveDiff, monthlyLossRs, annualLossRs, monthlySavingRs, requiredKvarRaw,
       recommendedKvar, panelCost, avgCostPerKvar, roiMonths,
       steps: stepResult.steps,
       oversized: stepResult.oversized,
@@ -903,7 +905,7 @@ export default function App() {
               <div className="field"><label>kWh consumed</label><input value={kwh} onChange={(e) => setKwh(e.target.value)} placeholder="7674" /></div>
               <div className="field"><label>kVAh billed</label><input value={kvah} onChange={(e) => setKvah(e.target.value)} placeholder="8935" /></div>
             </div>
-            <div className="field"><label>Tariff (₹ per kVArh-equivalent)</label><input value={tariff} onChange={(e) => setTariff(e.target.value)} placeholder="8.18" /></div>
+            <div className="field"><label>Energy charge (₹ per kVAh)</label><input value={tariff} onChange={(e) => setTariff(e.target.value)} placeholder="8.18" /></div>
           </div>
 
           <div className="panel">
@@ -927,6 +929,7 @@ export default function App() {
             <div className="calc-row"><span className="k">Reactive penalty (kVAh − kWh)</span><span className="v">{calc.reactiveDiff.toLocaleString("en-IN")}</span></div>
             <div className="calc-row"><span className="k">Monthly penalty</span><span className="v highlight">{fmtRs(calc.monthlyLossRs)}</span></div>
             <div className="calc-row"><span className="k">Annual penalty</span><span className="v">{fmtRs(calc.annualLossRs)}</span></div>
+            <div className="calc-row"><span className="k">Monthly saving at PF 0.99</span><span className="v">{fmtRs(calc.monthlySavingRs)}</span></div>
             <div className="calc-row">
               <span className="k">
                 Panel size needed
