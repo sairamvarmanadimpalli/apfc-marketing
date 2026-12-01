@@ -1,0 +1,17 @@
+[Unit]
+Description=APFC calculator: saved APEPDCL LT bill lookup
+After=network.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/opt/apfc-tool/venv/bin/python -B /opt/apfc-ltbill/ltbill.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target
