@@ -77,7 +77,7 @@ export default function Report({ brand, calc, preparedFor, rows, kwh, kvah, tari
         </div>
       ) : <div className="rep-warn">Enter the connected load to get a panel recommendation.</div>}
 
-      {calc.needsBetterData && <div className="rep-warn">Preliminary: recorded MD and connected load are 30% or more apart. Share the maximum RMD of the last 6 months or the total calculated load to confirm the size.</div>}
+      {calc.needsBetterData && <div className="rep-warn">Preliminary: recorded MD and {calc.comparedWith} are 30% or more apart. Share the maximum RMD of the last 6 months or the total calculated load to confirm the size.</div>}
       {calc.unbalanced && <div className="rep-warn">Unbalanced load expected (80% or more is single-phase). Use a 3-phase APFC panel with 3 CT inputs, one per phase. A single-CT panel assumes the load is balanced.</div>}
 
       {hasMoney && (

@@ -41,7 +41,8 @@ const BRAND = import.meta.env.VITE_BRAND === "concap"
   : { key: "DeepAndWide", name: "DeepAndWide Technologies", card: "DeepAndWide Technologies", logo: null,
       accent: "#f87171", accentDark: "#dc2626", accentLight: "#fef2f2", phone: "98664 19393", tel: "+919866419393" };
 const AUTO_FETCH = BRAND.key !== "Concap"; // Concap copy has no SC-number bill fetch, typing only
-// LT bill pages sit behind a security check, so the customer opens them and types the values in.
+// LT connections listed here open the utility's bill page and are typed in, instead of being fetched.
+// shortcut: APEPDCL is listed only because its site times out from Cloudflare; remove it once the worker's fetch runs somewhere APEPDCL answers.
 const LT_BILL_PAGES = {
   TSSPDCL: "https://tgsouthernpower.org/#consumer-service/online/bill-enquiry",
   APEPDCL: "https://www.apeasternpower.com/payWithoutLogin",
@@ -108,6 +109,7 @@ export default function App() {
   const [customerName, setCustomerName] = useState("");
   const [connectedLoad, setConnectedLoad] = useState("");
   const [recordedMd, setRecordedMd] = useState("");
+  const [contractedKva, setContractedKva] = useState(""); // HT only
   const [singlePhasePct, setSinglePhasePct] = useState("");
   const [maxRmd6m, setMaxRmd6m] = useState(""); // asked only when RMD and connected load are far apart
   const [totalLoad, setTotalLoad] = useState("");
@@ -148,7 +150,7 @@ export default function App() {
   useEffect(() => {
     if (serviceType === "AUTO") {
       const t = detectType(scno);
-      if (t) setResolvedType(t);
+      setResolvedType(t);
     } else {
       setResolvedType(serviceType);
     }
@@ -179,17 +181,17 @@ export default function App() {
     const monthlySavingRs = Math.max(0, va - k / 0.99) * t;
 
     const pfActual = va > 0 ? k / va : null;
-    const load = assessLoad({ connectedLoad, recordedMd, maxRmd6m, totalLoad, singlePhasePct });
+    const load = assessLoad({ connectedLoad, recordedMd, maxRmd6m, totalLoad, singlePhasePct, contractedKva: resolvedType === "HT" ? contractedKva : "" });
     const { requiredKvar } = load;
     const model = pickModel(requiredKvar);
     return {
       reactiveDiff, monthlyLossRs, annualLossRs, monthlySavingRs, pfActual,
       ...load, model, custom: requiredKvar > 0 && !model,
     };
-  }, [connectedLoad, recordedMd, maxRmd6m, totalLoad, singlePhasePct, kwh, kvah, tariff, resolvedType]);
+  }, [connectedLoad, recordedMd, maxRmd6m, totalLoad, singlePhasePct, contractedKva, kwh, kvah, tariff, resolvedType]);
 
   // A newly loaded bill may be another customer's, so drop the hand-typed load details.
-  const clearLoadDetails = () => { setSinglePhasePct(""); setMaxRmd6m(""); setTotalLoad(""); };
+  const clearLoadDetails = () => { setSinglePhasePct(""); setMaxRmd6m(""); setTotalLoad(""); setContractedKva(""); };
 
   const handleFetch = async () => {
     if (!scno.trim()) {
@@ -204,9 +206,9 @@ export default function App() {
       return;
     }
     const util = utility === "AUTO" ? (detectUtility(scno.trim()) || "TSSPDCL") : utility;
-    if (type === "LT") { // also reached by pressing Enter in the SC number box
+    if (type === "LT" && LT_BILL_PAGES[util]) { // also reached by pressing Enter in the SC number box
       setFetchState("error");
-      setFetchMsg(`LT bills can't be fetched here. Use "Open ${util} bill page" and type the values in.`);
+      setFetchMsg(`${util} LT bills can't be fetched here. Use "Open ${util} bill page" and type the values in.`);
       return;
     }
     setFetchState("loading");
@@ -224,6 +226,8 @@ export default function App() {
       }
       const d = json.data || {};
       clearLoadDetails();
+      // Drop the previous bill's figures, so a field this bill lacks is not carried over.
+      setConnectedLoad(""); setRecordedMd(""); setKwh(""); setKvah(""); setTariff("8.18");
       setResolvedType(json.type);
       setResolvedUtility(json.utility || "TSSPDCL");
       if (d.consumerName) setCustomerName(d.consumerName);
@@ -246,6 +250,8 @@ export default function App() {
       if (d.kwh) setKwh(String(d.kwh));
       if (d.kvah) setKvah(String(d.kvah));
       if (d.mf) setMf(String(d.mf));
+      if (d.maxRmd6mKw) setMaxRmd6m(String(d.maxRmd6mKw));
+      if (d.contractedMdKva) setContractedKva(String(d.contractedMdKva));
 
       // Auto-fill tariff from bill's actual energy charge rate (HT only — LT bills don't expose this clearly)
       if (d.energyChargeRate) setTariff(String(d.energyChargeRate));
@@ -280,6 +286,7 @@ export default function App() {
         d.kvah
           ? `${json.type} bill from ${utilLabel} auto-filled. Verify before sharing.`
           : `${json.type} bill from ${utilLabel} fetched. kVAh not on this bill — enter manually if available.`
+        + (d.note ? ` Note: ${d.note}.` : "")
       );
     } catch (e) {
       setFetchState("error");
@@ -323,16 +330,18 @@ export default function App() {
         business: custBusiness || "—",
         scNumber: scno || "—",
         serviceType: resolvedType || "—",
-        panelRating: (calc.model ? calc.model.kvar : calc.custom ? `Custom (${calc.requiredKvar.toFixed(1)} kVAr)` : "—") + (calc.unbalanced ? " · 3-CT" : ""),
+        panelRating: (calc.model ? calc.model.kvar : calc.custom ? `Custom (${calc.requiredKvar.toFixed(1)} kVAr)` : "—"),
         stepProgression: calc.model ? calc.model.steps.join(" • ") : "—",
         panelCost: "—",
         avgCostPerKvar: "—",
-        withoutInstallation: `${BRAND.key} · ${trigger}`, // old 5%-option column, now "source": the sheet script writes fixed columns
+        // old 5%-option column, now "source and notes": the sheet script writes fixed columns, and its quote email reads others
+        withoutInstallation: [BRAND.key, trigger, calc.unbalanced && "3-CT",
+          calc.basis !== "connected load" && `sized on ${calc.basis} ${(calc.requiredKvar / 0.8).toFixed(1)}`].filter(Boolean).join(" · "),
         roiMonths: "—",
         monthlyLoss: calc.monthlyLossRs,
         annualLoss: calc.annualLossRs,
         connectedLoad: connectedLoad || "—",
-        recordedMd: (recordedMd || "—") + (calc.basis !== "connected load" ? ` · sized on ${calc.basis} ${(calc.requiredKvar / 0.8).toFixed(1)}` : ""),
+        recordedMd: recordedMd || "—",
         kwh: kwh || "—",
         kvah: kvah || "—",
       };
@@ -347,6 +356,18 @@ export default function App() {
 
   const validPhone = (p) => /^(?:\+?91)?[6-9]\d{9}$/.test(p.replace(/[\s-]/g, ""));
 
+  const billUtility = resolvedUtility || "TSSPDCL";
+  const manualLt = resolvedType === "LT" && Boolean(LT_BILL_PAGES[billUtility]);
+  const typeField = (
+    <div className="field">
+      <label>Connection Type</label>
+      <select value={serviceType} onChange={(e) => setServiceType(e.target.value)}>
+        <option value="AUTO">AUTO — detect from SC number</option>
+        <option value="LT">LT — Low Tension</option>
+        <option value="HT">HT — High Tension</option>
+      </select>
+    </div>
+  );
   const fmtRs = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
 
   return (
@@ -368,6 +389,9 @@ export default function App() {
           --accent: ${BRAND.accent};
           --accent-dark: ${BRAND.accentDark};
           --accent-light: ${BRAND.accentLight};
+          --brick: #c62828;
+          --mustard: #b45309;
+          --moss: #2e7d32;
           --sand: #fef7f6;
           --line: rgba(31,31,31,.08);
           --shadow-sm: 0 1px 2px rgba(31,31,31,.04);
@@ -673,18 +697,11 @@ export default function App() {
                 onKeyDown={(e) => e.key === "Enter" && handleFetch()}
               />
             </div>
-            <div className="field">
-              <label>Connection Type</label>
-              <select value={serviceType} onChange={(e) => setServiceType(e.target.value)}>
-                <option value="AUTO">AUTO — detect from SC number</option>
-                <option value="LT">LT — Low Tension</option>
-                <option value="HT">HT — High Tension</option>
-              </select>
-            </div>
+            {typeField}
             <div className="btn-row">
-              {resolvedType === "LT" ? (
-                <a href={LT_BILL_PAGES[resolvedUtility || "TSSPDCL"]} target="_blank" rel="noopener noreferrer" className="btn-primary">
-                  <ExternalLink size={16} /> Open {resolvedUtility || "TSSPDCL"} bill page
+              {manualLt ? (
+                <a href={LT_BILL_PAGES[billUtility]} target="_blank" rel="noopener noreferrer" className="btn-primary">
+                  <ExternalLink size={16} /> Open {billUtility} bill page
                 </a>
               ) : (
                 <button className="btn-primary" onClick={handleFetch} disabled={fetchState === "loading"}>
@@ -700,7 +717,7 @@ export default function App() {
               )}
             </div>
 
-            {resolvedType === "LT" && (
+            {manualLt && (
               <div style={{ fontSize: 12, color: 'var(--ink-soft)', marginTop: 8 }}>Open your bill on the utility's site, complete its security check, then type the values under "Your bill".</div>
             )}
 
@@ -742,16 +759,23 @@ export default function App() {
             <div style={{ height: 32 }} />
             </>)}
             <h2><span className="num">{AUTO_FETCH ? 2 : 1}</span>Your bill</h2>
+            {!AUTO_FETCH && (<>
+              <div className="field"><label>Service (SC) number</label><input value={scno} onChange={(e) => setScno(e.target.value)} placeholder="as printed on your bill" /></div>
+              {typeField}
+            </>)}
             <div className="field"><label>Customer Name</label><input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="e.g. B SRINIVAS" /></div>
             <div className="row2">
               <div className="field"><label>Connected Load (kW)</label><input value={connectedLoad} onChange={(e) => setConnectedLoad(e.target.value)} placeholder="39" /></div>
               <div className="field"><label>Recorded MD (kW or kVA)</label><input value={recordedMd} onChange={(e) => setRecordedMd(e.target.value)} placeholder="36.54" /></div>
             </div>
+            {resolvedType === "HT" && (
+              <div className="field"><label>Contracted MD (kVA)</label><input inputMode="decimal" value={contractedKva} onChange={(e) => setContractedKva(e.target.value)} placeholder="e.g. 200" /></div>
+            )}
             {calc.loadGap && (
               <>
                 <div role="alert" className="status error" style={{ marginTop: 0, marginBottom: 16 }}>
                   <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
-                  <span><strong>Recorded MD and connected load differ by 30% or more.</strong> For a better recommendation, enter the maximum RMD of the last 6 months or the total calculated load.</span>
+                  <span><strong>Recorded MD and {calc.comparedWith} differ by 30% or more.</strong> For a better recommendation, enter the maximum RMD of the last 6 months or the total calculated load.</span>
                 </div>
                 <div className="row2" style={{ alignItems: 'end' }}>
                   <div className="field"><label>Max RMD, last 6 months</label><input inputMode="decimal" value={maxRmd6m} onChange={(e) => setMaxRmd6m(e.target.value)} placeholder="kW or kVA" /></div>
@@ -808,7 +832,7 @@ export default function App() {
               {calc.needsBetterData && (
                 <div role="alert" className="status error">
                   <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
-                  <span>Preliminary recommendation: recorded MD and connected load are 30% or more apart. Enter the 6-month max RMD or total calculated load under "Your bill".</span>
+                  <span>Preliminary recommendation: recorded MD and {calc.comparedWith} are 30% or more apart. Enter the 6-month max RMD or total calculated load under "Your bill".</span>
                 </div>
               )}
               {calc.unbalanced && (
@@ -907,6 +931,7 @@ export default function App() {
                 ["SC number", scno],
                 ["Connection", resolvedType],
                 ["Connected load", connectedLoad && `${connectedLoad} kW`],
+                ["Contracted MD", resolvedType === "HT" && contractedKva && `${contractedKva} kVA`],
                 ["Recorded MD", recordedMd && `${recordedMd} ${{ HT: "kVA", LT: "kW" }[resolvedType] || "kW/kVA"}`],
                 ["Max RMD, 6 months", calc.loadGap && maxRmd6m],
                 ["Total calculated load", calc.loadGap && totalLoad && `${totalLoad} kW`],
