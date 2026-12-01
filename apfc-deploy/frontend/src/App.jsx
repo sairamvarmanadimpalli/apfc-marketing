@@ -130,9 +130,7 @@ export default function App() {
   const [custBusiness, setCustBusiness] = useState("");
   const [submitState, setSubmitState] = useState("idle"); // idle | submitting | success | error
   const [submitMsg, setSubmitMsg] = useState("");
-  const [saveAsk, setSaveAsk] = useState(false); // name + phone popup before Save as PDF
-  const [saveMsg, setSaveMsg] = useState("");
-  const [savedLead, setSavedLead] = useState(false);
+  const [savedLead, setSavedLead] = useState(false); // the quote and report stay hidden until contact details are sent
   useEffect(() => {
     const prev = parseFloat(prevKwh), pres = parseFloat(presKwh), m = parseFloat(mf) || 1;
     if (prevKwh !== "" && presKwh !== "" && pres >= prev) setKwh(String(Math.round((pres - prev) * m)));
@@ -290,9 +288,9 @@ export default function App() {
   };
 
   const handleSubmitLead = async () => {
-    if (!custName.trim() || !custPhone.trim()) {
+    if (!custName.trim() || !validPhone(custPhone)) {
       setSubmitState("error");
-      setSubmitMsg("Please fill in Name and Phone Number.");
+      setSubmitMsg("Please enter your name and a 10-digit mobile number.");
       return;
     }
 
@@ -305,10 +303,7 @@ export default function App() {
       setSubmitMsg("Thank you! We'll contact you soon.");
       setSavedLead(true);
 
-      // Clear form after 3 seconds
       setTimeout(() => {
-        setCustEmail("");
-        setCustBusiness("");
         setSubmitState("idle");
         setSubmitMsg("");
       }, 3000);
@@ -351,24 +346,6 @@ export default function App() {
   };
 
   const validPhone = (p) => /^(?:\+?91)?[6-9]\d{9}$/.test(p.replace(/[\s-]/g, ""));
-
-  // Save as PDF: take name + phone first (once per visit), store them, then print.
-  const handlePrint = () => (savedLead ? window.print() : (setSaveMsg(""), setSaveAsk(true)));
-  const saveAndPrint = async () => {
-    if (!custName.trim() || !validPhone(custPhone)) {
-      setSaveMsg("Please enter your name and a 10-digit mobile number.");
-      return;
-    }
-    setSaveMsg("Saving…");
-    try {
-      await sendLead("Saved PDF");
-    } catch {
-      // still let them have their PDF; a lost lead is better than a blocked customer
-    }
-    setSavedLead(true);
-    setSaveAsk(false);
-    setTimeout(() => window.print(), 100);
-  };
 
   const fmtRs = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
 
@@ -819,34 +796,38 @@ export default function App() {
             <div className="calc-row"><span className="k">Monthly penalty</span><span className="v highlight">{fmtRs(calc.monthlyLossRs)}</span></div>
             <div className="calc-row"><span className="k">Annual penalty</span><span className="v">{fmtRs(calc.annualLossRs)}</span></div>
             <div className="calc-row"><span className="k">Monthly saving at PF 0.99</span><span className="v">{fmtRs(calc.monthlySavingRs)}</span></div>
-            <div className="calc-row"><span className="k">kVAr required (0.8 × {calc.basis})</span><span className="v">{calc.requiredKvar > 0 ? calc.requiredKvar.toFixed(2) + " kVAr" : "—"}</span></div>
-            {calc.model && (
-              <>
-                <div className="calc-row"><span className="k">Recommended panel</span><span className="v highlight">{calc.model.kvar} kVAr</span></div>
-                <div className="calc-row"><span className="k">Capacitor steps</span><span className="v" style={{ fontSize: 12 }}>{calc.model.steps.join(" + ")} kVAr</span></div>
-                <div className="calc-row"><span className="k">Relays · Incomer</span><span className="v">{calc.model.relays} · {calc.model.incomer}</span></div>
-              </>
-            )}
-            {calc.needsBetterData && (
-              <div role="alert" className="status error">
-                <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>Preliminary recommendation: recorded MD and connected load are 30% or more apart. Enter the 6-month max RMD or total calculated load under "Your bill".</span>
-              </div>
-            )}
-            {calc.unbalanced && (
-              <div role="alert" className="status error">
-                <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
-                <span><strong>Unbalanced load expected</strong> (80% or more is single-phase). We recommend a 3-phase APFC panel with 3 CT inputs (one per phase). A single-CT panel assumes the load is balanced.</span>
-              </div>
-            )}
-            {calc.custom && (
-              <div style={{ marginTop: '16px', padding: '12px 16px', background: '#e8f5e9', border: '2px solid #2e7d32', borderRadius: '8px', fontSize: '13px', lineHeight: '1.6' }}>
-                <strong style={{ color: '#2e7d32', display: 'block', marginBottom: '4px' }}>Custom build</strong>
-                Above 88.75 kVAr we use panels in parallel or a custom build. Call us at <a href={"tel:" + BRAND.tel} style={{ color: '#2e7d32', fontWeight: 600 }}>+91 {BRAND.phone}</a>.
-              </div>
-            )}
+            {savedLead ? (<>
+              <div className="calc-row"><span className="k">kVAr required (0.8 × {calc.basis})</span><span className="v">{calc.requiredKvar > 0 ? calc.requiredKvar.toFixed(2) + " kVAr" : "—"}</span></div>
+              {calc.model && (
+                <>
+                  <div className="calc-row"><span className="k">Recommended panel</span><span className="v highlight">{calc.model.kvar} kVAr</span></div>
+                  <div className="calc-row"><span className="k">Capacitor steps</span><span className="v" style={{ fontSize: 12 }}>{calc.model.steps.join(" + ")} kVAr</span></div>
+                  <div className="calc-row"><span className="k">Relays · Incomer</span><span className="v">{calc.model.relays} · {calc.model.incomer}</span></div>
+                </>
+              )}
+              {calc.needsBetterData && (
+                <div role="alert" className="status error">
+                  <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span>Preliminary recommendation: recorded MD and connected load are 30% or more apart. Enter the 6-month max RMD or total calculated load under "Your bill".</span>
+                </div>
+              )}
+              {calc.unbalanced && (
+                <div role="alert" className="status error">
+                  <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span><strong>Unbalanced load expected</strong> (80% or more is single-phase). We recommend a 3-phase APFC panel with 3 CT inputs (one per phase). A single-CT panel assumes the load is balanced.</span>
+                </div>
+              )}
+              {calc.custom && (
+                <div style={{ marginTop: '16px', padding: '12px 16px', background: '#e8f5e9', border: '2px solid #2e7d32', borderRadius: '8px', fontSize: '13px', lineHeight: '1.6' }}>
+                  <strong style={{ color: '#2e7d32', display: 'block', marginBottom: '4px' }}>Custom build</strong>
+                  Above 88.75 kVAr we use panels in parallel or a custom build. Call us at <a href={"tel:" + BRAND.tel} style={{ color: '#2e7d32', fontWeight: 600 }}>+91 {BRAND.phone}</a>.
+                </div>
+              )}
 
-            <div className="actions"><button className="btn-primary" onClick={handlePrint}><Download size={16} /> Print / Save as PDF</button></div>
+              <div className="actions"><button className="btn-primary" onClick={() => window.print()}><Download size={16} /> Print / Save as PDF</button></div>
+            </>) : (
+              <div className="status loading">Enter your name and mobile number under "Quote details" to see your recommended panel and report.</div>
+            )}
           </div>
 
           <div className="panel">
@@ -885,9 +866,11 @@ export default function App() {
                 placeholder="e.g. ABC Salon, Hyderabad"
               />
             </div>
-            <div style={{ marginTop: '16px', padding: '12px', background: 'rgba(0,0,0,0.02)', borderRadius: '8px', fontSize: '12px', color: 'var(--ink-soft)' }}>
-              <strong>Summary:</strong> {calc.model ? `${calc.model.kvar} kVAr ${calc.unbalanced ? "3-CT " : ""}APFC panel (${calc.model.steps.join(" + ")})` : calc.custom ? `Custom ${calc.unbalanced ? "3-CT " : ""}APFC panel` : "—"} • Saving {fmtRs(calc.monthlySavingRs)}/month
-            </div>
+            {savedLead && (
+              <div style={{ marginTop: '16px', padding: '12px', background: 'rgba(0,0,0,0.02)', borderRadius: '8px', fontSize: '12px', color: 'var(--ink-soft)' }}>
+                <strong>Summary:</strong> {calc.model ? `${calc.model.kvar} kVAr ${calc.unbalanced ? "3-CT " : ""}APFC panel (${calc.model.steps.join(" + ")})` : calc.custom ? `Custom ${calc.unbalanced ? "3-CT " : ""}APFC panel` : "—"} • Saving {fmtRs(calc.monthlySavingRs)}/month
+              </div>
+            )}
 
             {submitMsg && (
               <div style={{
@@ -910,31 +893,14 @@ export default function App() {
                 disabled={!custName || !custPhone || submitState === 'submitting'}
                 style={{ opacity: (!custName || !custPhone || submitState === 'submitting') ? 0.5 : 1 }}
               >
-                {submitState === 'submitting' ? 'Submitting...' : 'Submit Quote Request'}
+                {submitState === 'submitting' ? 'Submitting...' : 'Get my quote'}
               </button>
             </div>
           </div>
         </div>
 
-        {saveAsk && (
-          <div role="dialog" aria-modal="true" aria-label="Your details" onClick={(e) => e.target === e.currentTarget && setSaveAsk(false)}
-            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', zIndex: 50, padding: 16 }}>
-            <div className="panel" style={{ width: '100%', maxWidth: 380 }}>
-              <h2 style={{ marginTop: 0 }}>Save your report</h2>
-              <p style={{ fontSize: 13, color: 'var(--ink-soft)', marginTop: -4 }}>Enter your name and mobile number to download the PDF.</p>
-              <div className="field"><label>Name *</label><input autoFocus value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="Enter your name" /></div>
-              <div className="field"><label>Mobile number *</label><input type="tel" inputMode="numeric" value={custPhone} onChange={(e) => setCustPhone(e.target.value)} placeholder="e.g. 9876543210" /></div>
-              {saveMsg && <div style={{ fontSize: 12, color: saveMsg === "Saving…" ? 'var(--ink-soft)' : 'var(--brick)', marginBottom: 8 }}>{saveMsg}</div>}
-              <div className="actions" style={{ display: 'flex', gap: 8 }}>
-                <button className="btn-primary" onClick={saveAndPrint} disabled={saveMsg === "Saving…"}><Download size={16} /> Save as PDF</button>
-                <button className="btn-ghost" onClick={() => setSaveAsk(false)}>Cancel</button>
-              </div>
-            </div>
-          </div>
-        )}
-
         <div className="print-area">
-          {BRAND.key === "Concap" ? (
+          {!savedLead ? null : BRAND.key === "Concap" ? (
             <Report brand={BRAND} calc={calc} kwh={kwh} kvah={kvah} tariff={tariff}
               preparedFor={[customerName || custName, custBusiness].filter(Boolean).join(", ")}
               rows={[
