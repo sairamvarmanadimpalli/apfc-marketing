@@ -16,6 +16,8 @@
  *   wrangler deploy
  */
 
+import { fetchApepdclLt, NotFound } from "./apepdcl.js";
+
 // ===== TSSPDCL URLs =====
 const TSSPDCL_LT_URL = (scno) =>
   `https://tgsouthernpower.org/ops/DuplicateBill4Login.jsp?ctscno=${encodeURIComponent(scno)}`;
@@ -26,14 +28,6 @@ const TSSPDCL_HT_URL = (scno) =>
 // Legacy aliases
 const LT_URL = TSSPDCL_LT_URL;
 const HT_URL = TSSPDCL_HT_URL;
-
-// ===== APEPDCL URLs =====
-const APEPDCL_BASE = "https://www.apeasternpower.com";
-const APEPDCL_PAY_PAGE = `${APEPDCL_BASE}/payWithoutLogin`;
-const APEPDCL_CAPTCHA = `${APEPDCL_BASE}/generateCaptcha`;
-const APEPDCL_GET_BILL = `${APEPDCL_BASE}/getLTOnlinePayData`;
-const APEPDCL_CHATBOX = `${APEPDCL_BASE}/getChatboxBill`;
-const APEPDCL_EBILL = (id) => `${APEPDCL_BASE}/viewEbill?id=${encodeURIComponent(id)}`;
 
 // ----- CORS headers (allow the GitHub Pages origin and dev) -----
 // www is the canonical site; apfc.deepandwide.in is kept for the legacy
@@ -316,212 +310,6 @@ function parseHtBill(html) {
   return out;
 }
 
-// ===== APEPDCL LT Bill Parser =====
-// Field mappings for APEPDCL e-bill (/viewEbill)
-const APEPDCL_LT_FIELDS = {
-  uscNo: [/Service\s*Number\s*(\d{8,16})/i],
-  consumerName: [/Consumer\s*Name\s+([A-Z][A-Z\s.\/&\-]{1,60})/i],
-  billNumber: [/Bill\s*Number\s+(\d+)/i],
-  billDate: [/Bill\s*Date\s+([\d\-A-Za-z]+)/i],
-  dueDate: [/Due\s*Date\s+([\d\-A-Za-z]+)/i],
-  category: [/Category\s+([A-Z0-9 \-]+?)(?:\s+Meter|\s+Phase)/i],
-  meterNumber: [/Meter\s*Number\s+(\d+)/i],
-  phase: [/Phase\s+(\d)/i, parseInt],
-  connectedLoadKw: [/Connected\s*Load\s*\(KW\)\s+([\d.]+)/i, parseFloat],
-  contractedLoadKw: [/Contracted\s*Load\s*\(KW\)\s+([\d.]+)/i, parseFloat],
-  mf: [/Multiplying\s*Factor\s+([\d.]+)/i, parseFloat],
-  presentKwh: [/Present\s*Reading\s*\(kWh\)\s+([\d.]+)/i, parseFloat],
-  previousKwh: [/Previous\s*Reading\s*\(kWh\)\s+([\d.]+)/i, parseFloat],
-  presentKvah: [/Present\s*Reading\s*\(kVAh\)\s+([\d.]+)/i, parseFloat],
-  previousKvah: [/Previous\s*Reading\s*\(kVAh\)\s+([\d.]+)/i, parseFloat],
-  billedUnits: [/\bBilled\s*Units\b\s+(\d+)/i, parseInt],
-  energyCharges: [/Energy\s*Charges\s+([\d.]+)/i, parseFloat],
-  fixedCharges: [/Fixed\s*Charges\s+([\d.]+)/i, parseFloat],
-  customerCharges: [/Customer\s*Charges\s+([\d.]+)/i, parseFloat],
-  electricityDuty: [/Electricity\s*Duty\s+([\d.]+)/i, parseFloat],
-  totalAmount: [/Total\s*Amount\s+([\d,]+\.?\d*)/i, s => parseFloat(s.replace(/,/g, ""))],
-  govtSubsidy: [/Govt\.?\s*Subsidy\s+([\d.]+)/i, parseFloat],
-  aquaSubsidy: [/Aqua\.?\s*Subsidy\s+(-?[\d.]+)/i, s => Math.abs(parseFloat(s))],
-  netBillAmount: [/Net\s*Bill\s*Amount\s+([\d,]+\.?\d*)/i, s => parseFloat(s.replace(/,/g, ""))],
-};
-
-function parseApepdclLtBill(html) {
-  const text = htmlToText(html);
-  const out = { type: "LT", utility: "APEPDCL", _raw: text.slice(0, 4000) };
-
-  // Extract all fields using mapping
-  for (const [field, [regex, transform]] of Object.entries(APEPDCL_LT_FIELDS)) {
-    const value = grab(text, regex);
-    if (value) out[field] = transform ? transform(value) : value;
-  }
-
-  // Use contracted load for sizing (this is what APEPDCL calls "Contracted Load (KW)")
-  if (out.contractedLoadKw) {
-    out.connectedLoadKw = out.contractedLoadKw;
-  }
-
-  // Calculate kWh and kVAh from meter readings
-  // IMPORTANT: Bill does NOT print these directly - must compute from readings × MF
-  const mf = out.mf || 1;
-  if (out.presentKwh && out.previousKwh) {
-    out.kwh = Math.round((out.presentKwh - out.previousKwh) * mf);
-  }
-  if (out.presentKvah && out.previousKvah) {
-    out.kvah = Math.round((out.presentKvah - out.previousKvah) * mf);
-  }
-
-  // Fallback: use billedUnits as kvah if readings not available
-  if (!out.kvah && out.billedUnits) {
-    out.kvah = out.billedUnits;
-    out._kvahNote = "Using Billed Units as kVAh (readings not found)";
-  }
-
-  // Calculate power factor
-  if (out.kwh && out.kvah && out.kvah > 0) {
-    out.powerFactor = parseFloat((out.kwh / out.kvah).toFixed(3));
-  }
-
-  // Calculate effective tariff (post-subsidy for subsidised consumers)
-  if (out.netBillAmount && out.billedUnits && out.billedUnits > 0) {
-    out.effectiveTariff = parseFloat((out.netBillAmount / out.billedUnits).toFixed(3));
-    out._tariffNote = "Post-subsidy effective rate";
-  } else if (out.energyCharges && out.kvah && out.kvah > 0) {
-    out.effectiveTariff = parseFloat((out.energyCharges / out.kvah).toFixed(2));
-  }
-
-  // For display: use contractedLoadKw as the main load figure
-  if (out.contractedLoadKw && !out.recordedMdKw) {
-    out.recordedMdKw = out.contractedLoadKw; // Use contracted as reference for sizing
-  }
-
-  return out;
-}
-
-// ===== APEPDCL Bill Fetch Flow (LT) =====
-// This is a multi-step flow requiring session cookies and captcha
-async function fetchApepdclLtBill(scno) {
-  const ctrl = new AbortController();
-  const timeout = setTimeout(() => ctrl.abort(), 30000);
-
-  try {
-    // Common headers
-    const browserHeaders = {
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
-      "Accept-Language": "en-US,en;q=0.9",
-    };
-
-    // Step 1: GET /payWithoutLogin to establish session
-    const step1 = await fetch(APEPDCL_PAY_PAGE, {
-      signal: ctrl.signal,
-      headers: { ...browserHeaders, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" },
-    });
-    if (!step1.ok) throw new Error(`Step 1 failed: ${step1.status}`);
-
-    // Extract cookies from response
-    const cookies = step1.headers.get("set-cookie") || "";
-    const cookieHeader = cookies.split(",").map(c => c.split(";")[0].trim()).join("; ");
-
-    // Step 2: POST /generateCaptcha to get captcha token
-    // The trick: server returns plain text, and we use SAME value for both hdncaptcha and ansCaptcha1
-    const step2 = await fetch(APEPDCL_CAPTCHA, {
-      method: "POST",
-      signal: ctrl.signal,
-      headers: {
-        ...browserHeaders,
-        "Cookie": cookieHeader,
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Origin": APEPDCL_BASE,
-        "Referer": APEPDCL_PAY_PAGE,
-      },
-      body: "",
-    });
-    if (!step2.ok) throw new Error(`Step 2 (captcha) failed: ${step2.status}`);
-    const captcha = (await step2.text()).trim();
-
-    // Step 3: POST /getLTOnlinePayData with navigation headers (NOT XHR)
-    const formBody = `ltscno=${encodeURIComponent(scno)}&hdncaptcha=${encodeURIComponent(captcha)}&ansCaptcha1=${encodeURIComponent(captcha)}`;
-    const step3 = await fetch(APEPDCL_GET_BILL, {
-      method: "POST",
-      signal: ctrl.signal,
-      headers: {
-        ...browserHeaders,
-        "Cookie": cookieHeader,
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Origin": APEPDCL_BASE,
-        "Referer": APEPDCL_PAY_PAGE,
-        "Upgrade-Insecure-Requests": "1",
-        // IMPORTANT: NO X-Requested-With header - this must be a navigation POST
-      },
-      body: formBody,
-    });
-    if (!step3.ok) throw new Error(`Step 3 (bill data) failed: ${step3.status}`);
-    const billSummaryHtml = await step3.text();
-
-    // Check if we got the bill page (not login redirect)
-    if (!billSummaryHtml.includes("Service Number") && !billSummaryHtml.includes("Bill Date")) {
-      throw new Error("Bill summary page not returned - may be invalid SC number or session issue");
-    }
-
-    // Step 4: POST /getChatboxBill to get eBillParam
-    const step4 = await fetch(APEPDCL_CHATBOX, {
-      method: "POST",
-      signal: ctrl.signal,
-      headers: {
-        ...browserHeaders,
-        "Cookie": cookieHeader,
-        "Content-Type": "application/x-www-form-urlencoded",
-        "X-Requested-With": "XMLHttpRequest", // This one IS an XHR
-        "Origin": APEPDCL_BASE,
-        "Referer": APEPDCL_GET_BILL,
-      },
-      body: `ltscno=${encodeURIComponent(scno)}`,
-    });
-
-    let eBillParam = null;
-    if (step4.ok) {
-      try {
-        const chatboxJson = await step4.json();
-        eBillParam = chatboxJson.eBillParam || chatboxJson.ebillParam || null;
-        if (eBillParam) {
-          eBillParam = eBillParam.trim().replace(/[\r\n]/g, "");
-        }
-      } catch (e) {
-        // JSON parse failed - eBill not available
-      }
-    }
-
-    // Step 5: GET /viewEbill if we have eBillParam
-    let eBillHtml = null;
-    let eBillUrl = null;
-    if (eBillParam) {
-      eBillUrl = APEPDCL_EBILL(eBillParam);
-      const step5 = await fetch(eBillUrl, {
-        signal: ctrl.signal,
-        headers: {
-          ...browserHeaders,
-          "Cookie": cookieHeader,
-          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          "Referer": APEPDCL_GET_BILL,
-        },
-      });
-      if (step5.ok) {
-        eBillHtml = await step5.text();
-      }
-    }
-
-    // Return the best HTML we have (prefer eBill for detailed data)
-    return {
-      html: eBillHtml || billSummaryHtml,
-      sourceUrl: eBillUrl || APEPDCL_GET_BILL,
-      hasEbill: !!eBillHtml,
-    };
-
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 // ----- Fetch with timeout + browser-like headers -----
 async function fetchBill(url) {
   const ctrl = new AbortController();
@@ -583,40 +371,19 @@ async function handleBill(req, url) {
       }, 400);
     }
 
-    // APEPDCL LT - use multi-step fetch flow
+    if (!/^\d{8,16}$/.test(scno)) {
+      return jsonResponse(req, { ok: false, error: "APEPDCL service numbers are 8 to 16 digits.", utility }, 400);
+    }
     try {
-      const result = await fetchApepdclLtBill(scno);
-      const html = result.html;
-
-      // Validate we got a bill
-      const looksValid = /Service\s*Number|Bill\s*Date|APEPDCL|kWh|kVAh/i.test(html);
-      if (!looksValid) {
-        return jsonResponse(req, {
-          ok: false,
-          error: "APEPDCL returned a page but no bill markers found. Verify USC number.",
-          utility,
-          sourceUrl: result.sourceUrl,
-        }, 404);
-      }
-
-      const parsed = parseApepdclLtBill(html);
-      parsed.utility = "APEPDCL";
-      parsed._hasEbill = result.hasEbill;
-
-      return jsonResponse(req, {
-        ok: true,
-        scno,
-        type: "LT",
-        utility: "APEPDCL",
-        sourceUrl: result.sourceUrl,
-        data: parsed,
-      });
+      const { data, sourceUrl } = await fetchApepdclLt(scno);
+      return jsonResponse(req, { ok: true, scno, type: "LT", utility, sourceUrl, data: { ...data, type: "LT", utility } });
     } catch (e) {
+      const missing = e instanceof NotFound;
       return jsonResponse(req, {
         ok: false,
-        error: `APEPDCL fetch failed: ${e.message}`,
-        utility: "APEPDCL",
-      }, 502);
+        error: missing ? `APEPDCL: ${e.message}. Verify the service number.` : `APEPDCL fetch failed: ${e.message}`,
+        utility,
+      }, missing ? 404 : 502);
     }
   }
 

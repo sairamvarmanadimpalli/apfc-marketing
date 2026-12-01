@@ -19,4 +19,8 @@ assert.equal(a({ recordedMd: "90", maxRmd6m: "60" }).requiredKvar, 80); // no ga
 assert.equal(a({ singlePhasePct: "79" }).unbalanced, false);
 assert.equal(a({ singlePhasePct: "80" }).unbalanced, true);
 assert.equal(a({ singlePhasePct: "800" }).unbalanced, false);
+// HT: 127.64 kVA is 36% under 200 kVA contracted, though only 29% under the 180 kW estimate
+const ht = { connectedLoad: "180", recordedMd: "127.64" };
+assert.equal(a(ht).loadGap, false);
+assert.deepEqual([a({ ...ht, contractedKva: "200" }).loadGap, a({ ...ht, contractedKva: "200" }).requiredKvar], [true, 144]);
 console.log("sizing ok");
