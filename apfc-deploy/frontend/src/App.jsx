@@ -35,7 +35,7 @@ const BRAND = import.meta.env.VITE_BRAND === "concap"
       addresses: [
         ["Head Office", "Plot No. 8, Road No. 82, 2nd Floor, Film Nagar Road, Jubilee Hills, Hyderabad, Telangana - 500 033"],
         ["Unit 1", "Plot No. 90 & 91, Pilerne Industrial Estate, Pilerne, Bardez, Goa - 403511"],
-        ["Unit 2", "D-3/5 & D3/6, Goa IDC, Corlim Industrial Estate, Corlim, IIHAS - 403110, Goa"],
+        ["Unit 2", "D-3/5 & D3/6, Goa IDC, Corlim Industrial Estate, Corlim, Ilhas - 403110, Goa"],
       ], card: "CONCAP CAPACITORS", logo: "concap-logo.png",
       accent: "#e31921", accentDark: "#2e3a8c", accentLight: "#eef0fa", phone: "98664 19393", tel: "+919866419393" }
   : { key: "DeepAndWide", name: "DeepAndWide Technologies", card: "DeepAndWide Technologies", logo: null,
