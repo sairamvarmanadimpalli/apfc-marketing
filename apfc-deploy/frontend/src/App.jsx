@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import {
-  Download, RefreshCw, AlertCircle, CheckCircle2, Loader2, ExternalLink, Zap, Camera
+  Download, RefreshCw, AlertCircle, CheckCircle2, Loader2, ExternalLink, Zap
 } from "lucide-react";
 import { assessLoad } from "./sizing.js";
 import Report from "./Report.jsx";
@@ -40,27 +40,13 @@ const BRAND = import.meta.env.VITE_BRAND === "concap"
       accent: "#e31921", accentDark: "#2e3a8c", accentLight: "#eef0fa", phone: "98664 19393", tel: "+919866419393" }
   : { key: "DeepAndWide", name: "DeepAndWide Technologies", card: "DeepAndWide Technologies", logo: null,
       accent: "#f87171", accentDark: "#dc2626", accentLight: "#fef2f2", phone: "98664 19393", tel: "+919866419393" };
-const AUTO_FETCH = BRAND.key !== "Concap"; // Concap copy has no SC-number bill fetch, only photo upload and typing
-const BILL_READER_URL = "https://apfc-api.deepandwide.in/read-bill";
+const AUTO_FETCH = BRAND.key !== "Concap"; // Concap copy has no SC-number bill fetch, typing only
+// LT bill pages sit behind a security check, so the customer opens them and types the values in.
+const LT_BILL_PAGES = {
+  TSSPDCL: "https://tgsouthernpower.org/#consumer-service/online/bill-enquiry",
+  APEPDCL: "https://www.apeasternpower.com/payWithoutLogin",
+};
 const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbyQFq8Ps_MwZc3COzIaa-FLNkC3dFtRlMwQWFLXtju1L32ltkPewiYGKAuOy5jGON4/exec";
-
-/** Phone photo -> JPEG base64, longest side 1800 px, so uploads stay ~300-600 KB. */
-function shrinkPhoto(file) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, 1800 / Math.max(img.width, img.height));
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.width * scale);
-      c.height = Math.round(img.height * scale);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(img.src);
-      resolve(c.toDataURL("image/jpeg", 0.85).split(",")[1]);
-    };
-    img.onerror = () => reject(new Error("not an image"));
-    img.src = URL.createObjectURL(file);
-  });
-}
 
 // ---------------------------------------------------------------------------
 // PANEL MODELS (the 16 models in the Concap APFC brochure). No prices on the calculator.
@@ -144,8 +130,6 @@ export default function App() {
   const [custBusiness, setCustBusiness] = useState("");
   const [submitState, setSubmitState] = useState("idle"); // idle | submitting | success | error
   const [submitMsg, setSubmitMsg] = useState("");
-  const [photoState, setPhotoState] = useState("idle"); // idle | reading | done | error
-  const [photoMsg, setPhotoMsg] = useState("");
   const [saveAsk, setSaveAsk] = useState(false); // name + phone popup before Save as PDF
   const [saveMsg, setSaveMsg] = useState("");
   const [savedLead, setSavedLead] = useState(false);
@@ -153,7 +137,7 @@ export default function App() {
     const prev = parseFloat(prevKwh), pres = parseFloat(presKwh), m = parseFloat(mf) || 1;
     if (prevKwh !== "" && presKwh !== "" && pres >= prev) setKwh(String(Math.round((pres - prev) * m)));
   }, [prevKwh, presKwh, mf]);
-  // Editing the readings so they no longer give a total clears the old kWh (but a kWh from the photo/bill fetch stays until then).
+  // Editing the readings so they no longer give a total clears the old kWh (but a kWh from the bill fetch stays until then).
   const readingsTouched = React.useRef(false);
   useEffect(() => {
     if (!readingsTouched.current) { readingsTouched.current = true; return; }
@@ -222,6 +206,11 @@ export default function App() {
       return;
     }
     const util = utility === "AUTO" ? (detectUtility(scno.trim()) || "TSSPDCL") : utility;
+    if (type === "LT") { // also reached by pressing Enter in the SC number box
+      setFetchState("error");
+      setFetchMsg(`LT bills can't be fetched here. Use "Open ${util} bill page" and type the values in.`);
+      return;
+    }
     setFetchState("loading");
     setFetchMsg(`Fetching ${type} bill from ${util}…`);
     setBillPreview(null);
@@ -379,35 +368,6 @@ export default function App() {
     setSavedLead(true);
     setSaveAsk(false);
     setTimeout(() => window.print(), 100);
-  };
-
-  const readBillPhoto = async (file) => {
-    if (!file) return;
-    setPhotoState("reading");
-    setPhotoMsg("Reading your bill…");
-    try {
-      const image = await shrinkPhoto(file);
-      const r = await fetch(BILL_READER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image, mime: "image/jpeg" }) });
-      const j = await r.json();
-      const d = j.data || {};
-      if (j.ok) clearLoadDetails();
-      if (d.consumerName) setCustomerName(d.consumerName);
-      if (d.scNumber) setScno(d.scNumber);
-      const load = d.connectedLoadKw || d.contractedDemandKva;
-      if (load) setConnectedLoad(String(load));
-      const md = d.recordedMdKw || d.recordedMdKva;
-      if (md) setRecordedMd(String(md));
-      if (d.kwh) setKwh(String(Math.round(d.kwh)));
-      if (d.kvah) setKvah(String(Math.round(d.kvah)));
-      if (d.energyChargeRate) setTariff(String(d.energyChargeRate));
-      if (d.multiplicationFactor) setMf(String(d.multiplicationFactor));
-      if (!j.ok) throw new Error(j.error);
-      setPhotoState("done");
-      setPhotoMsg(d.kvah ? "Filled from your bill photo. Please check the numbers." : "Filled what we could read. kVAh is not on this bill: please type it in.");
-    } catch (e) {
-      setPhotoState("error");
-      setPhotoMsg(e.message && e.message !== "Failed to fetch" && e.message !== "not an image" ? e.message : "Could not read this photo. Please try again or type the values in.");
-    }
   };
 
   const fmtRs = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
@@ -745,17 +705,27 @@ export default function App() {
               </select>
             </div>
             <div className="btn-row">
-              <button className="btn-primary" onClick={handleFetch} disabled={fetchState === "loading"}>
-                {fetchState === "loading"
-                  ? <><Loader2 size={16} className="spin" /> Fetching…</>
-                  : <><RefreshCw size={16} /> Fetch from {resolvedUtility || "TSSPDCL"}</>}
-              </button>
+              {resolvedType === "LT" ? (
+                <a href={LT_BILL_PAGES[resolvedUtility || "TSSPDCL"]} target="_blank" rel="noopener noreferrer" className="btn-primary">
+                  <ExternalLink size={16} /> Open {resolvedUtility || "TSSPDCL"} bill page
+                </a>
+              ) : (
+                <button className="btn-primary" onClick={handleFetch} disabled={fetchState === "loading"}>
+                  {fetchState === "loading"
+                    ? <><Loader2 size={16} className="spin" /> Fetching…</>
+                    : <><RefreshCw size={16} /> Fetch from {resolvedUtility || "TSSPDCL"}</>}
+                </button>
+              )}
               {billPreview?.sourceUrl && (
                 <a href={billPreview.sourceUrl} target="_blank" rel="noopener noreferrer" className="btn-ghost">
                   <ExternalLink size={16} /> Open Source Bill
                 </a>
               )}
             </div>
+
+            {resolvedType === "LT" && (
+              <div style={{ fontSize: 12, color: 'var(--ink-soft)', marginTop: 8 }}>Open your bill on the utility's site, complete its security check, then type the values under "Your bill".</div>
+            )}
 
             {fetchMsg && (
               <div className={`status ${fetchState === "success" ? "success" : fetchState === "error" ? "error" : "loading"}`}>
@@ -795,15 +765,6 @@ export default function App() {
             <div style={{ height: 32 }} />
             </>)}
             <h2><span className="num">{AUTO_FETCH ? 2 : 1}</span>Your bill</h2>
-            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '12px', border: '2px dashed var(--accent)', borderRadius: 10, cursor: 'pointer', marginBottom: 8, fontWeight: 600, color: 'var(--accent-dark)' }}>
-              {photoState === "reading" ? <Loader2 size={16} className="spin" /> : <Camera size={16} />}
-              {photoState === "reading" ? "Reading your bill…" : "Upload a photo of the bill"}
-              <input type="file" accept="image/*" style={{ display: 'none' }} disabled={photoState === "reading"} onChange={(e) => { readBillPhoto(e.target.files[0]); e.target.value = ""; }} />
-            </label>
-            {photoMsg && photoState !== "reading" && (
-              <div style={{ fontSize: 12, marginBottom: 12, color: photoState === "error" ? 'var(--brick)' : 'var(--moss)' }}>{photoMsg}</div>
-            )}
-            <div style={{ fontSize: 11, color: 'var(--ink-soft)', marginBottom: 12, textAlign: 'center' }}>or type the values below</div>
             <div className="field"><label>Customer Name</label><input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="e.g. B SRINIVAS" /></div>
             <div className="row2">
               <div className="field"><label>Connected Load (kW)</label><input value={connectedLoad} onChange={(e) => setConnectedLoad(e.target.value)} placeholder="39" /></div>
@@ -980,7 +941,7 @@ export default function App() {
                 ["SC number", scno],
                 ["Connection", resolvedType],
                 ["Connected load", connectedLoad && `${connectedLoad} kW`],
-                ["Recorded MD", recordedMd && `${recordedMd} ${resolvedType === "HT" ? "kVA" : "kW"}`],
+                ["Recorded MD", recordedMd && `${recordedMd} ${{ HT: "kVA", LT: "kW" }[resolvedType] || "kW/kVA"}`],
                 ["Max RMD, 6 months", calc.loadGap && maxRmd6m],
                 ["Total calculated load", calc.loadGap && totalLoad && `${totalLoad} kW`],
                 ["Single-phase load", singlePhasePct && `${singlePhasePct}%`],
