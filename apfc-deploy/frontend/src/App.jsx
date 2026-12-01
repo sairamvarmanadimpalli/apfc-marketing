@@ -41,8 +41,12 @@ const BRAND = import.meta.env.VITE_BRAND === "concap"
   : { key: "DeepAndWide", name: "DeepAndWide Technologies", card: "DeepAndWide Technologies", logo: null,
       accent: "#f87171", accentDark: "#dc2626", accentLight: "#fef2f2", phone: "98664 19393", tel: "+919866419393" };
 const AUTO_FETCH = BRAND.key !== "Concap"; // Concap copy has no SC-number bill fetch, typing only
-// TSSPDCL's LT bill page sits behind a security check, so the customer opens it and types the values in.
-const TSSPDCL_LT_PAGE = "https://tgsouthernpower.org/#consumer-service/online/bill-enquiry";
+// LT connections listed here open the utility's bill page and are typed in, instead of being fetched.
+// shortcut: APEPDCL is listed only because its site times out from Cloudflare; remove it once the worker's fetch runs somewhere APEPDCL answers.
+const LT_BILL_PAGES = {
+  TSSPDCL: "https://tgsouthernpower.org/#consumer-service/online/bill-enquiry",
+  APEPDCL: "https://www.apeasternpower.com/payWithoutLogin",
+};
 const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbyQFq8Ps_MwZc3COzIaa-FLNkC3dFtRlMwQWFLXtju1L32ltkPewiYGKAuOy5jGON4/exec";
 
 // ---------------------------------------------------------------------------
@@ -202,9 +206,9 @@ export default function App() {
       return;
     }
     const util = utility === "AUTO" ? (detectUtility(scno.trim()) || "TSSPDCL") : utility;
-    if (type === "LT" && util === "TSSPDCL") { // also reached by pressing Enter in the SC number box
+    if (type === "LT" && LT_BILL_PAGES[util]) { // also reached by pressing Enter in the SC number box
       setFetchState("error");
-      setFetchMsg(`TSSPDCL LT bills can't be fetched here. Use "Open TSSPDCL bill page" and type the values in.`);
+      setFetchMsg(`${util} LT bills can't be fetched here. Use "Open ${util} bill page" and type the values in.`);
       return;
     }
     setFetchState("loading");
@@ -352,7 +356,8 @@ export default function App() {
 
   const validPhone = (p) => /^(?:\+?91)?[6-9]\d{9}$/.test(p.replace(/[\s-]/g, ""));
 
-  const manualLt = resolvedType === "LT" && (resolvedUtility || "TSSPDCL") === "TSSPDCL";
+  const billUtility = resolvedUtility || "TSSPDCL";
+  const manualLt = resolvedType === "LT" && Boolean(LT_BILL_PAGES[billUtility]);
   const typeField = (
     <div className="field">
       <label>Connection Type</label>
@@ -695,8 +700,8 @@ export default function App() {
             {typeField}
             <div className="btn-row">
               {manualLt ? (
-                <a href={TSSPDCL_LT_PAGE} target="_blank" rel="noopener noreferrer" className="btn-primary">
-                  <ExternalLink size={16} /> Open TSSPDCL bill page
+                <a href={LT_BILL_PAGES[billUtility]} target="_blank" rel="noopener noreferrer" className="btn-primary">
+                  <ExternalLink size={16} /> Open {billUtility} bill page
                 </a>
               ) : (
                 <button className="btn-primary" onClick={handleFetch} disabled={fetchState === "loading"}>
