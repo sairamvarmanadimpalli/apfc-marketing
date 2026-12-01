@@ -41,8 +41,9 @@ const BRAND = import.meta.env.VITE_BRAND === "concap"
   : { key: "DeepAndWide", name: "DeepAndWide Technologies", card: "DeepAndWide Technologies", logo: null,
       accent: "#f87171", accentDark: "#dc2626", accentLight: "#fef2f2", phone: "98664 19393", tel: "+919866419393" };
 const AUTO_FETCH = BRAND.key !== "Concap"; // Concap copy has no SC-number bill fetch, typing only
-// LT connections listed here open the utility's bill page and are typed in, instead of being fetched.
-// shortcut: APEPDCL is listed only because its site times out from Cloudflare; remove it once the worker's fetch runs somewhere APEPDCL answers.
+// LT bill pages on the utilities' own sites. TSSPDCL LT is typed in from there; APEPDCL LT can also be
+// filled from bills saved by the bulk tool (apfc-deploy/ltbill), which may be months old.
+const SAVED_LT_URL = "https://apfc-api.deepandwide.in/lt-bill";
 const LT_BILL_PAGES = {
   TSSPDCL: "https://tgsouthernpower.org/#consumer-service/online/bill-enquiry",
   APEPDCL: "https://www.apeasternpower.com/payWithoutLogin",
@@ -206,17 +207,20 @@ export default function App() {
       return;
     }
     const util = utility === "AUTO" ? (detectUtility(scno.trim()) || "TSSPDCL") : utility;
-    if (type === "LT" && LT_BILL_PAGES[util]) { // also reached by pressing Enter in the SC number box
+    if (type === "LT" && util === "TSSPDCL") { // also reached by pressing Enter in the SC number box
       setFetchState("error");
       setFetchMsg(`${util} LT bills can't be fetched here. Use "Open ${util} bill page" and type the values in.`);
       return;
     }
+    const saved = type === "LT" && util === "APEPDCL";
     setFetchState("loading");
-    setFetchMsg(`Fetching ${type} bill from ${util}…`);
+    setFetchMsg(saved ? "Looking up the saved APEPDCL bill…" : `Fetching ${type} bill from ${util}…`);
     setBillPreview(null);
 
     try {
-      const url = `${apiBase}/api/bill?scno=${encodeURIComponent(scno.trim())}&type=${type}&utility=${util}`;
+      const url = saved
+        ? `${SAVED_LT_URL}?scno=${encodeURIComponent(scno.trim())}`
+        : `${apiBase}/api/bill?scno=${encodeURIComponent(scno.trim())}&type=${type}&utility=${util}`;
       const resp = await fetch(url);
       const json = await resp.json();
       if (!json.ok) {
@@ -226,6 +230,7 @@ export default function App() {
       }
       const d = json.data || {};
       clearLoadDetails();
+      setCustomerName((name) => (name === billPreview?.name ? "" : name)); // the previous bill's name, not a typed one
       // Drop the previous bill's figures, so a field this bill lacks is not carried over.
       setConnectedLoad(""); setRecordedMd(""); setKwh(""); setKvah(""); setTariff("8.18");
       setResolvedType(json.type);
@@ -283,14 +288,19 @@ export default function App() {
       setFetchState("success");
       const utilLabel = json.utility || "TSSPDCL";
       setFetchMsg(
-        d.kvah
+        saved
+          ? `Saved APEPDCL bill for ${d.billMonth} filled. It may be out of date, so check it against your latest bill.`
+            + (d.note ? ` Note: ${d.note}.` : "")
+          : d.kvah
           ? `${json.type} bill from ${utilLabel} auto-filled. Verify before sharing.`
           : `${json.type} bill from ${utilLabel} fetched. kVAh not on this bill — enter manually if available.`
         + (d.note ? ` Note: ${d.note}.` : "")
       );
     } catch (e) {
       setFetchState("error");
-      setFetchMsg(`Network error: ${e.message}. Check backend URL or try manual entry.`);
+      setFetchMsg(saved
+        ? "Could not look up the saved bill (too many tries, or no connection). Wait a minute or type the values in."
+        : `Network error: ${e.message}. Check backend URL or try manual entry.`);
     }
   };
 
@@ -357,7 +367,8 @@ export default function App() {
   const validPhone = (p) => /^(?:\+?91)?[6-9]\d{9}$/.test(p.replace(/[\s-]/g, ""));
 
   const billUtility = resolvedUtility || "TSSPDCL";
-  const manualLt = resolvedType === "LT" && Boolean(LT_BILL_PAGES[billUtility]);
+  const manualLt = resolvedType === "LT" && billUtility === "TSSPDCL";
+  const savedLt = resolvedType === "LT" && billUtility === "APEPDCL";
   const typeField = (
     <div className="field">
       <label>Connection Type</label>
@@ -707,8 +718,13 @@ export default function App() {
                 <button className="btn-primary" onClick={handleFetch} disabled={fetchState === "loading"}>
                   {fetchState === "loading"
                     ? <><Loader2 size={16} className="spin" /> Fetching…</>
-                    : <><RefreshCw size={16} /> Fetch from {resolvedUtility || "TSSPDCL"}</>}
+                    : <><RefreshCw size={16} /> {savedLt ? "Get saved APEPDCL bill" : `Fetch from ${billUtility}`}</>}
                 </button>
+              )}
+              {savedLt && (
+                <a href={LT_BILL_PAGES.APEPDCL} target="_blank" rel="noopener noreferrer" className="btn-ghost">
+                  <ExternalLink size={16} /> Open APEPDCL bill page
+                </a>
               )}
               {billPreview?.sourceUrl && (
                 <a href={billPreview.sourceUrl} target="_blank" rel="noopener noreferrer" className="btn-ghost">
@@ -716,6 +732,10 @@ export default function App() {
                 </a>
               )}
             </div>
+
+            {savedLt && (
+              <div style={{ fontSize: 12, color: 'var(--ink-soft)', marginTop: 8 }}>Shows the last bill we have saved, not necessarily your latest. You can type newer values under "Your bill".</div>
+            )}
 
             {manualLt && (
               <div style={{ fontSize: 12, color: 'var(--ink-soft)', marginTop: 8 }}>Open your bill on the utility's site, complete its security check, then type the values under "Your bill".</div>
