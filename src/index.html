@@ -921,9 +921,22 @@
   body.dark .logo img{background:#fff;padding:3px 6px;border-radius:4px} /* navy W is invisible on the dark bar */
   body.dark .hero-card,body.dark .problem-list li,body.dark .seg,
   body.dark .step,body.dark details,body.dark .calc-table,
-  body.dark .roi-calc,body.dark .cta-form{
+  body.dark .roi-calc,body.dark .cta-form,
+  body.dark .btn-ghost,body.dark .case-card,body.dark .case-note,
+  body.dark .num-list li,body.dark .calc-row{
     background:var(--paper-warm);border-color:var(--line);
   }
+  body.dark .calc-row.head{background:var(--ink)}
+  body.dark .calc-row.highlight{background:var(--accent-light)}
+  body.dark .case-card.after{background:rgba(45,212,191,.08);--good:#2dd4bf}
+  /* These blocks are dark in light mode too (background:var(--ink)); dark mode flips --ink to light,
+     so give them back the light-mode palette with a deeper ink. */
+  body.dark .marquee,body.dark .mission-bar,body.dark .calc-row.head,body.dark footer.site,
+  body.dark .offer,body.dark .alert-demo,body.dark .back-to-top,body.dark .tooltip,body.dark .cta-block{
+    --ink:#0e0e10;--ink-soft:#6b7280;--paper:#fffbfa;--paper-warm:#fff5f3;--sand:#fef7f6;
+    --line:rgba(31,31,31,.08);--accent-light:#fef2f2;
+  }
+  body.dark .marquee,body.dark .mission-bar,body.dark footer.site,body.dark .offer{border-block:1px solid rgba(255,255,255,.06)}
   body.dark .mobile-cta{background:var(--paper-warm);border-color:var(--line)}
   body.dark .dark-toggle{background:var(--paper-warm)}
   body.dark .print-btn{background:var(--paper-warm);border-color:var(--line)}
@@ -2182,7 +2195,7 @@
       </div>
     </div>
 
-    <p class="secondary-cta" style="margin-top:24px;font-size:14px;color:var(--ink-soft);">Need a written quote or spec sheet? Email <a href="mailto:info@deepandwide.in" style="color:var(--accent);">info@deepandwide.in</a> with your last bill.</p>
+    <p class="secondary-cta" style="margin-top:24px;font-size:14px;color:rgba(255,255,255,.85);">Need a written quote or spec sheet? Email <a href="mailto:info@deepandwide.in" style="color:white;text-decoration:underline;">info@deepandwide.in</a> with your last bill.</p>
   </div>
 </section>
 
