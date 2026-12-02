@@ -672,7 +672,7 @@ export default function App() {
         <div className="nav-inner">
           {BRAND.logo
             ? <img src={import.meta.env.BASE_URL + BRAND.logo} alt={BRAND.name} style={{ height: 34, mixBlendMode: "multiply" }} />
-            : <div className="logo">Deep<span>&</span>Wide</div>}
+            : <div className="logo"><img src={import.meta.env.BASE_URL + "dw-logo.svg"} alt="D&W logo" style={{ height: 22, verticalAlign: "middle", marginRight: 10 }} />Deep<span>&</span>Wide</div>}
           <div className="nav-kicker">APFC Calculator{AUTO_FETCH && ` · ${resolvedUtility || "TSSPDCL"} ${resolvedUtility === "APEPDCL" ? "(AP Eastern)" : "(Telangana)"}`}</div>
         </div>
       </nav>
