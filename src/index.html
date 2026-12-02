@@ -6,7 +6,7 @@
 <title>Stop overpaying — APFC for salons, cafés, theatres & shops</title>
 <meta name="description" content="Cut your shop's power bill by 15–30% with an APFC panel. Free bill audit for salons, cafés, theatres, restaurants & more. DeepAndWide Technologies — serving Telangana, Andhra Pradesh and Goa.">
 <meta name="robots" content="index, follow">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 
 <!-- Open Graph -->
 <meta property="og:title" content="Stop overpaying — APFC for salons, cafés, theatres & shops">
@@ -64,6 +64,8 @@
     font-family:'Outfit',sans-serif;font-weight:700;font-size:15px;
     letter-spacing:-.01em;
   }
+  .logo{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}
+  .logo img{height:22px;width:auto}
   .logo span{color:var(--accent)}
   .nav-links{display:flex;gap:28px;font-size:14px}
   .nav-links a{color:var(--ink-soft);text-decoration:none;font-weight:500;transition:color .2s}
@@ -914,6 +916,7 @@
     --accent-light:rgba(248,113,113,.15);
   }
   body.dark nav{background:rgba(24,24,27,.9)}
+  body.dark .logo img{background:#fff;padding:3px 6px;border-radius:4px} /* navy W is invisible on the dark bar */
   body.dark .hero-card,body.dark .problem-list li,body.dark .seg,
   body.dark .step,body.dark details,body.dark .calc-table,
   body.dark .roi-calc,body.dark .cta-form{
@@ -1335,7 +1338,7 @@
 <!-- NAV -->
 <nav>
   <div class="nav-inner">
-    <div class="logo">DeepAndWide <span>·</span> APFC</div>
+    <a class="logo" href="/"><img src="/dw-logo.svg" alt="D&amp;W logo" width="62" height="22">DeepAndWide <span>·</span> APFC</a>
     <div class="nav-links">
       <a href="#problem">The Problem</a>
       <a href="#benefits">Benefits</a>
